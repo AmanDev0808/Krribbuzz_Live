@@ -1,0 +1,294 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 620" width="1280" height="620" role="img" aria-label="01. Complete End-to-End System Architecture">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#C6F135"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9EA2AE"/>
+    </marker>
+    <marker id="arrow-ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9875FF"/>
+    </marker>
+    <marker id="arrow-pink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#FF647C"/>
+    </marker>
+    <style>
+      text { font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+      .mono { font-family: ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+  <rect width="1280" height="620" fill="#0E1015"/>
+  <rect x="0" y="0" width="1280" height="4" fill="#C6F135"/>
+  <text x="36" y="42" fill="#F2F0E9" font-size="22" font-weight="700">01. Complete End-to-End System Architecture</text>
+  <text x="36" y="64" fill="#9EA2AE" font-size="13">Krikbuzz Live — React + Vite frontend, Express 5 + ws backend, MongoDB, Redis, and Gemini AI</text>
+
+  <g>
+    <rect x="32" y="92" width="260" height="460" rx="8" fill="#161A22" stroke="#C6F135" stroke-width="1.5"/>
+    <text x="46" y="114" fill="#C6F135" font-size="11" font-weight="700" letter-spacing="0.8">FRONTEND (REACT + VITE)</text>
+  </g>
+
+  <g>
+    <rect x="52" y="132" width="220" height="62" rx="6" fill="#1E232E" stroke="#C6F135" stroke-width="1.5"/>
+    <text x="162" y="159" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">User Browser</text>
+    <text x="162" y="175" text-anchor="middle" fill="#9EA2AE" font-size="10.5">Desktop / Mobile SPA</text>
+  </g>
+
+  <g>
+    <rect x="52" y="218" width="220" height="74" rx="6" fill="#1E232E" stroke="#3B4254" stroke-width="1.5"/>
+    <text x="162" y="240" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">Router &amp; Pages</text>
+    <text x="162" y="256" text-anchor="middle" fill="#9EA2AE" font-size="10.5">Landing | Login | Signup</text>
+    <text x="162" y="271" text-anchor="middle" fill="#9EA2AE" font-size="10.5">MatchPage | Profile | Admin</text>
+  </g>
+
+  <g>
+    <rect x="52" y="316" width="220" height="86" rx="6" fill="#1E232E" stroke="#3B4254" stroke-width="1.5"/>
+    <text x="162" y="338" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">AuthContext &amp; Hooks</text>
+    <text x="162" y="354" text-anchor="middle" fill="#9EA2AE" font-size="10.5">useMatch | useMatchSocket</text>
+    <text x="162" y="369" text-anchor="middle" fill="#9EA2AE" font-size="10.5">Commentary | Predictions</text>
+    <text x="162" y="384" text-anchor="middle" fill="#9EA2AE" font-size="10.5">Chat | Ask &amp; Summary</text>
+  </g>
+
+  <g>
+    <rect x="52" y="426" width="104" height="72" rx="6" fill="#1E232E" stroke="#C6F135" stroke-width="1.5"/>
+    <text x="104" y="448" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">REST Client</text>
+    <text x="104" y="464" text-anchor="middle" fill="#9EA2AE" font-size="10.5">client.js</text>
+    <text x="104" y="479" text-anchor="middle" fill="#9EA2AE" font-size="10.5">authApi/matchApi</text>
+  </g>
+
+  <g>
+    <rect x="168" y="426" width="104" height="72" rx="6" fill="#1E232E" stroke="#9875FF" stroke-width="1.5"/>
+    <text x="220" y="448" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">WS Client</text>
+    <text x="220" y="464" text-anchor="middle" fill="#9EA2AE" font-size="10.5">/ws?matchId</text>
+    <text x="220" y="479" text-anchor="middle" fill="#9EA2AE" font-size="10.5">&amp;since&amp;ticket</text>
+  </g>
+
+  <g>
+    <rect x="336" y="92" width="590" height="460" rx="8" fill="#161A22" stroke="#58A6FF" stroke-width="1.5"/>
+    <text x="350" y="114" fill="#58A6FF" font-size="11" font-weight="700" letter-spacing="0.8">BACKEND (NODE.JS / EXPRESS 5 / WS)</text>
+  </g>
+
+  <g>
+    <rect x="358" y="132" width="170" height="76" rx="6" fill="#1E232E" stroke="#3B4254" stroke-width="1.5"/>
+    <text x="443" y="154" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">Express Middleware</text>
+    <text x="443" y="170" text-anchor="middle" fill="#9EA2AE" font-size="10.5">helmet | cors | json(16kb)</text>
+    <text x="443" y="185" text-anchor="middle" fill="#9EA2AE" font-size="10.5">authenticate | authorizeRoles</text>
+    <text x="443" y="200" text-anchor="middle" fill="#9EA2AE" font-size="10.5">validate (Zod)</text>
+  </g>
+
+  <g>
+    <rect x="556" y="132" width="156" height="76" rx="6" fill="#1E232E" stroke="#3B4254" stroke-width="1.5"/>
+    <text x="634" y="154" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">Routes &amp; Controllers</text>
+    <text x="634" y="170" text-anchor="middle" fill="#9EA2AE" font-size="10.5">/api/health | /api/auth</text>
+    <text x="634" y="185" text-anchor="middle" fill="#9EA2AE" font-size="10.5">/api/matches</text>
+    <text x="634" y="200" text-anchor="middle" fill="#9EA2AE" font-size="10.5">matchController</text>
+  </g>
+
+  <g>
+    <rect x="740" y="132" width="166" height="76" rx="6" fill="#1E232E" stroke="#3B4254" stroke-width="1.5"/>
+    <text x="823" y="154" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">Domain Services</text>
+    <text x="823" y="170" text-anchor="middle" fill="#9EA2AE" font-size="10.5">auth | match | scoringEngine</text>
+    <text x="823" y="185" text-anchor="middle" fill="#9EA2AE" font-size="10.5">prediction | chat | askMatch</text>
+    <text x="823" y="200" text-anchor="middle" fill="#9EA2AE" font-size="10.5">moderation | wsTicket</text>
+  </g>
+
+  <g>
+    <rect x="358" y="250" width="170" height="76" rx="6" fill="#1E232E" stroke="#FF647C" stroke-width="1.5"/>
+    <text x="443" y="272" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">chatRateLimiter.js</text>
+    <text x="443" y="288" text-anchor="middle" fill="#9EA2AE" font-size="10.5">Redis Lua sliding window</text>
+    <text x="443" y="303" text-anchor="middle" fill="#9EA2AE" font-size="10.5">5 msgs / 10s (fail-closed 503)</text>
+  </g>
+
+  <g>
+    <rect x="556" y="250" width="156" height="76" rx="6" fill="#1E232E" stroke="#9875FF" stroke-width="1.5"/>
+    <text x="634" y="272" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">WebSocket Hub (/ws)</text>
+    <text x="634" y="288" text-anchor="middle" fill="#9EA2AE" font-size="10.5">wsService.js</text>
+    <text x="634" y="303" text-anchor="middle" fill="#9EA2AE" font-size="10.5">matchSubscriptionManager</text>
+  </g>
+
+  <g>
+    <rect x="740" y="250" width="166" height="76" rx="6" fill="#1E232E" stroke="#9875FF" stroke-width="1.5"/>
+    <text x="823" y="272" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">outboxPublisher.js</text>
+    <text x="823" y="288" text-anchor="middle" fill="#9EA2AE" font-size="10.5">Change Stream / Poll</text>
+    <text x="823" y="303" text-anchor="middle" fill="#9EA2AE" font-size="10.5">10s lease + backoff</text>
+  </g>
+
+  <g>
+    <rect x="358" y="368" width="170" height="82" rx="6" fill="#1E232E" stroke="#3B4254" stroke-width="1.5"/>
+    <text x="443" y="390" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">simulatorService.js</text>
+    <text x="443" y="406" text-anchor="middle" fill="#9EA2AE" font-size="10.5">leaderElection.js</text>
+    <text x="443" y="421" text-anchor="middle" fill="#9EA2AE" font-size="10.5">deliveryGenerator.js</text>
+    <text x="443" y="436" text-anchor="middle" fill="#9EA2AE" font-size="10.5">2.5s loop (SIMULATOR_ENABLED)</text>
+  </g>
+
+  <g>
+    <rect x="556" y="368" width="156" height="82" rx="6" fill="#1E232E" stroke="#9875FF" stroke-width="1.5"/>
+    <text x="634" y="390" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">aiJobWorker.js</text>
+    <text x="634" y="406" text-anchor="middle" fill="#9EA2AE" font-size="10.5">aiJobReconciliation.js</text>
+    <text x="634" y="421" text-anchor="middle" fill="#9EA2AE" font-size="10.5">filters + maxJobsPerRun</text>
+    <text x="634" y="436" text-anchor="middle" fill="#9EA2AE" font-size="10.5">RPM pacing &amp; cooldowns</text>
+  </g>
+
+  <g>
+    <rect x="740" y="368" width="166" height="82" rx="6" fill="#1E232E" stroke="#9875FF" stroke-width="1.5"/>
+    <text x="823" y="390" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">aiProvider.js</text>
+    <text x="823" y="406" text-anchor="middle" fill="#9EA2AE" font-size="10.5">createGeminiProvider()</text>
+    <text x="823" y="421" text-anchor="middle" fill="#9EA2AE" font-size="10.5">createOpenAIProvider()</text>
+    <text x="823" y="436" text-anchor="middle" fill="#9EA2AE" font-size="10.5">aiUsageTracker.js</text>
+  </g>
+
+  <g>
+    <rect x="358" y="474" width="548" height="52" rx="6" fill="#1E232E" stroke="#3B4254" stroke-width="1.5"/>
+    <text x="632" y="496" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">Safety &amp; Recovery Layer</text>
+    <text x="632" y="512" text-anchor="middle" fill="#9EA2AE" font-size="10.5">Atomic Transactions / Standalone Compensation  •  Graceful Shutdown (SIGTERM)  •  Unique Partial Indexes</text>
+  </g>
+
+  <g>
+    <rect x="968" y="92" width="280" height="250" rx="8" fill="#161A22" stroke="#58A6FF" stroke-width="1.5"/>
+    <text x="982" y="114" fill="#58A6FF" font-size="11" font-weight="700" letter-spacing="0.8">INFRASTRUCTURE</text>
+  </g>
+
+  <g>
+    <rect x="996" y="144" width="224" height="70" rx="6" fill="#1E232E" stroke="#58A6FF" stroke-width="1.6"/>
+    <ellipse cx="1108" cy="146" rx="112" ry="8" fill="#232A38" stroke="#58A6FF" stroke-width="1.6"/>
+    <text x="1108" y="170" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">MongoDB (Mongoose 9)</text>
+    <text x="1108" y="188" text-anchor="middle" fill="#9EA2AE" font-size="10.5">9 Collections</text>
+    <text x="1108" y="202" text-anchor="middle" fill="#9EA2AE" font-size="10.5">Matches, Balls, AIJob, Outbox</text>
+  </g>
+
+  <g>
+    <rect x="996" y="248" width="224" height="70" rx="6" fill="#1E232E" stroke="#FF647C" stroke-width="1.6"/>
+    <ellipse cx="1108" cy="250" rx="112" ry="8" fill="#232A38" stroke="#FF647C" stroke-width="1.6"/>
+    <text x="1108" y="274" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">Redis 6</text>
+    <text x="1108" y="292" text-anchor="middle" fill="#9EA2AE" font-size="10.5">Pub/Sub (match:&lt;id&gt;:events)</text>
+    <text x="1108" y="306" text-anchor="middle" fill="#9EA2AE" font-size="10.5">Rate-Limit Sorted Sets</text>
+  </g>
+
+  <g>
+    <rect x="968" y="364" width="280" height="188" rx="8" fill="#161A22" stroke="#9875FF" stroke-width="1.5"/>
+    <text x="982" y="386" fill="#9875FF" font-size="11" font-weight="700" letter-spacing="0.8">EXTERNAL AI SERVICES</text>
+  </g>
+
+  <g>
+    <rect x="996" y="404" width="224" height="66" rx="6" fill="#1E232E" stroke="#9875FF" stroke-width="1.5"/>
+    <text x="1108" y="426" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">Google Gemini API</text>
+    <text x="1108" y="442" text-anchor="middle" fill="#9EA2AE" font-size="10.5">@google/genai</text>
+    <text x="1108" y="457" text-anchor="middle" fill="#9EA2AE" font-size="10.5">gemini-3.5-flash-lite</text>
+  </g>
+
+  <g>
+    <rect x="996" y="482" width="224" height="52" rx="6" fill="#1E232E" stroke="#3B4254" stroke-width="1.5"/>
+    <text x="1108" y="504" text-anchor="middle" fill="#F2F0E9" font-size="12" font-weight="700">OpenAI API (Optional)</text>
+    <text x="1108" y="520" text-anchor="middle" fill="#9EA2AE" font-size="10.5">omni-moderation / gpt-4o-mini</text>
+  </g>
+
+  <g>
+    <line x1="162" y1="194" x2="162" y2="218" stroke="#C6F135" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  </g>
+
+  <g>
+    <line x1="162" y1="292" x2="162" y2="316" stroke="#C6F135" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  </g>
+
+  <g>
+    <line x1="104" y1="402" x2="104" y2="426" stroke="#C6F135" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  </g>
+
+  <g>
+    <line x1="220" y1="402" x2="220" y2="426" stroke="#9875FF" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-ai)"/>
+
+  </g>
+
+  <g>
+    <line x1="272" y1="452" x2="358" y2="170" stroke="#C6F135" stroke-width="1.6" marker-end="url(#arrow)"/>
+    <rect x="282.1" y="285" width="65.80000000000001" height="14" rx="3" fill="#0E1015" opacity="0.92"/>
+    <text x="315" y="296" text-anchor="middle" fill="#C6F135" font-size="9.5" font-weight="600">HTTP/REST</text>
+  </g>
+
+  <g>
+    <line x1="272" y1="474" x2="556" y2="292" stroke="#9875FF" stroke-width="1.6" stroke-dasharray="6 4" marker-start="url(#arrow-ai)" marker-end="url(#arrow-ai)"/>
+    <rect x="352.7" y="385" width="90.60000000000001" height="14" rx="3" fill="#0E1015" opacity="0.92"/>
+    <text x="398" y="396" text-anchor="middle" fill="#9875FF" font-size="9.5" font-weight="600">WebSocket /ws</text>
+  </g>
+
+  <g>
+    <line x1="528" y1="170" x2="556" y2="170" stroke="#C6F135" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  </g>
+
+  <g>
+    <line x1="712" y1="170" x2="740" y2="170" stroke="#C6F135" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  </g>
+
+  <g>
+    <line x1="906" y1="168" x2="996" y2="168" stroke="#C6F135" stroke-width="1.6" marker-end="url(#arrow)"/>
+    <rect x="927.4" y="148" width="47.2" height="14" rx="3" fill="#0E1015" opacity="0.92"/>
+    <text x="951" y="159" text-anchor="middle" fill="#C6F135" font-size="9.5" font-weight="600">DB R/W</text>
+  </g>
+
+  <g>
+    <line x1="740" y1="196" x2="528" y2="272" stroke="#FF647C" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-pink)"/>
+    <rect x="614.6" y="212" width="34.8" height="14" rx="3" fill="#0E1015" opacity="0.92"/>
+    <text x="632" y="223" text-anchor="middle" fill="#FF647C" font-size="9.5" font-weight="600">EVAL</text>
+  </g>
+
+  <g>
+    <line x1="528" y1="288" x2="996" y2="280" stroke="#FF647C" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-pink)"/>
+    <rect x="935.7" y="260" width="28.6" height="14" rx="3" fill="#0E1015" opacity="0.92"/>
+    <text x="950" y="271" text-anchor="middle" fill="#FF647C" font-size="9.5" font-weight="600">Lua</text>
+  </g>
+
+  <g>
+    <line x1="906" y1="288" x2="996" y2="292" stroke="#9875FF" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-ai)"/>
+    <rect x="936.7" y="272" width="28.6" height="14" rx="3" fill="#0E1015" opacity="0.92"/>
+    <text x="951" y="283" text-anchor="middle" fill="#9875FF" font-size="9.5" font-weight="600">PUB</text>
+  </g>
+
+  <g>
+    <line x1="996" y1="304" x2="712" y2="304" stroke="#9875FF" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-ai)"/>
+    <rect x="935.7" y="308" width="28.6" height="14" rx="3" fill="#0E1015" opacity="0.92"/>
+    <text x="950" y="319" text-anchor="middle" fill="#9875FF" font-size="9.5" font-weight="600">SUB</text>
+  </g>
+
+  <g>
+    <line x1="712" y1="408" x2="740" y2="408" stroke="#9875FF" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-ai)"/>
+
+  </g>
+
+  <g>
+    <line x1="906" y1="422" x2="996" y2="434" stroke="#9875FF" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-ai)"/>
+    <rect x="930.5" y="406" width="41" height="14" rx="3" fill="#0E1015" opacity="0.92"/>
+    <text x="951" y="417" text-anchor="middle" fill="#9875FF" font-size="9.5" font-weight="600">HTTPS</text>
+  </g>
+
+  <g>
+    <line x1="906" y1="444" x2="996" y2="504" stroke="#9EA2AE" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-muted)"/>
+    <rect x="936.7" y="474" width="28.6" height="14" rx="3" fill="#0E1015" opacity="0.92"/>
+    <text x="951" y="485" text-anchor="middle" fill="#9EA2AE" font-size="9.5" font-weight="600">opt</text>
+  </g>
+
+  <g>
+    <line x1="528" y1="396" x2="996" y2="196" stroke="#9EA2AE" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-muted)"/>
+    <rect x="923.5" y="205" width="41" height="14" rx="3" fill="#0E1015" opacity="0.92"/>
+    <text x="944" y="216" text-anchor="middle" fill="#9EA2AE" font-size="9.5" font-weight="600">Balls</text>
+  </g>
+
+  <g>
+    <line x1="712" y1="384" x2="996" y2="184" stroke="#9875FF" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-ai)"/>
+    <rect x="919.5" y="238" width="41" height="14" rx="3" fill="#0E1015" opacity="0.92"/>
+    <text x="940" y="249" text-anchor="middle" fill="#9875FF" font-size="9.5" font-weight="600">Claim</text>
+  </g>
+
+  <g transform="translate(36, 586)">
+    <line x1="0" y1="0" x2="28" y2="0" stroke="#C6F135" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="36" y="4" fill="#9EA2AE" font-size="10.5">Sync HTTP / Direct flow</text>
+    <line x1="175" y1="0" x2="203" y2="0" stroke="#9875FF" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arrow-ai)"/>
+    <text x="211" y="4" fill="#9EA2AE" font-size="10.5">Async / AI / PubSub</text>
+    <line x1="340" y1="0" x2="368" y2="0" stroke="#FF647C" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arrow-pink)"/>
+    <text x="376" y="4" fill="#9EA2AE" font-size="10.5">Error / Fallback / Recovery</text>
+  </g>
+</svg>

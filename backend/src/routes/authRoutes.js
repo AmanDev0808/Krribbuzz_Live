@@ -1,0 +1,41 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { createWsTicket, login, signup } from '../controllers/authController.js';
+import { authenticate } from '../middleware/authenticate.js';
+import { validate } from '../middleware/validate.js';
+
+const signupSchema = z.object({
+  name: z
+    .string({ error: 'Name is required' })
+    .trim()
+    .min(2, 'Name must be at least 2 characters')
+    .max(80, 'Name must be at most 80 characters'),
+  email: z
+    .string({ error: 'Email is required' })
+    .trim()
+    .email('Valid email is required')
+    .transform((val) => val.toLowerCase()),
+  password: z
+    .string({ error: 'Password is required' })
+    .min(8, 'Password must be at least 8 characters')
+    .max(128, 'Password must be at most 128 characters'),
+});
+
+const loginSchema = z.object({
+  email: z
+    .string({ error: 'Email is required' })
+    .trim()
+    .email('Valid email is required')
+    .transform((val) => val.toLowerCase()),
+  password: z.string({ error: 'Password is required' }).min(1, 'Password is required'),
+});
+
+export function createAuthRouter() {
+  const router = Router();
+
+  router.post('/signup', validate({ body: signupSchema }), signup);
+  router.post('/login', validate({ body: loginSchema }), login);
+  router.post('/ws-ticket', authenticate, createWsTicket);
+
+  return router;
+}
