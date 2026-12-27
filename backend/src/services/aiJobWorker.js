@@ -6,6 +6,7 @@ import { InningsSummary } from '../models/InningsSummary.js';
 import { Outbox } from '../models/Outbox.js';
 import { AppError } from '../utils/AppError.js';
 import { buildDeliveryCommentaryFacts, buildInningsFacts } from './aiFactsService.js';
+import { shouldGenerateAICommentary } from './aiCommentaryPolicy.js';
 import { classifyAIProviderError, createAIProviderFromConfig } from './aiProvider.js';
 import {
   getAIUsageSnapshot,
@@ -28,9 +29,30 @@ const DEFAULT_MAX_CONCURRENCY = 3;
 const DEFAULT_MAX_ATTEMPTS = 4;
 
 export async function enqueueCommentaryJob(
-  { ball, match, matchUpdate, session = null, maxAttempts = DEFAULT_MAX_ATTEMPTS },
+  {
+    ball,
+    match,
+    matchUpdate,
+    meta = null,
+    commentaryMode = null,
+    session = null,
+    maxAttempts = DEFAULT_MAX_ATTEMPTS,
+  },
   deps = {},
 ) {
+  const effectiveMode =
+    commentaryMode ?? deps.commentaryMode ?? process.env.AI_COMMENTARY_MODE ?? 'selective';
+  const policy = shouldGenerateAICommentary({
+    ball,
+    match,
+    matchUpdate,
+    meta,
+    mode: effectiveMode,
+  });
+  if (!policy.generate) {
+    return null;
+  }
+
   const AIJobModel = deps.AIJobModel ?? AIJob;
   const facts = buildDeliveryCommentaryFacts({ ball, match, matchUpdate });
 

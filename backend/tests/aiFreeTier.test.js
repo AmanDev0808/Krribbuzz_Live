@@ -10,6 +10,8 @@ import { Commentary } from '../src/models/Commentary.js';
 import { InningsSummary } from '../src/models/InningsSummary.js';
 import { Match } from '../src/models/Match.js';
 import { Outbox } from '../src/models/Outbox.js';
+import { isOverCompletedDelivery, shouldGenerateAICommentary } from '../src/services/aiCommentaryPolicy.js';
+import { reconcileMissingAIJobs } from '../src/services/aiJobReconciliation.js';
 import { createAIJobWorker, enqueueCommentaryJob, enqueueInningsSummaryJob } from '../src/services/aiJobWorker.js';
 import { classifyAIProviderError } from '../src/services/aiProvider.js';
 import {
@@ -540,8 +542,8 @@ describe('Gemini Free Tier Optimizations', () => {
         await srvEnabled.shutdown('SIGTERM', { exitCode: 0, exitProcess: false });
         srvEnabled = null;
 
-        // Omitted AI_WORKER_ENABLED defaults to true
-        delete process.env.AI_WORKER_ENABLED;
+        // Empty/omitted AI_WORKER_ENABLED defaults to true (empty string prevents dotenv from injecting local .env)
+        process.env.AI_WORKER_ENABLED = '';
         srvDefault = await startServer({
           attachSignalHandlers: false,
           startOutboxPublisher: false,
@@ -872,6 +874,7 @@ describe('Gemini Free Tier Optimizations', () => {
           ball,
           match,
           matchUpdate: { totalRuns: seq, wickets: 0, currentOver: 0, ballInOver: seq, status: 'live' },
+          commentaryMode: 'all',
         });
         jobs.push(job);
       }
@@ -1019,6 +1022,122 @@ describe('Gemini Free Tier Optimizations', () => {
         limitReached: false,
       });
       expect(await AIJob.countDocuments({ matchId: match._id, status: 'completed' })).toBe(4);
+    });
+  });
+
+  describe('Selective AI commentary optimization', () => {
+    it('reuses authoritative over-completion logic and handles wides/no-balls on ballNumber 6', () => {
+      // Wide on ballNumber 6 is NOT legal -> over NOT completed
+      const wideSixth = { deliveryType: 'wide', isLegal: false, ballNumber: 6, batterRuns: 0, wicket: { isWicket: false } };
+      expect(isOverCompletedDelivery({ ball: wideSixth })).toBe(false);
+      expect(shouldGenerateAICommentary({ ball: wideSixth, mode: 'selective' })).toEqual({
+        generate: false,
+        reasons: [],
+      });
+
+      // No-ball on ballNumber 6 is NOT legal -> over NOT completed
+      const nbSixth = { deliveryType: 'no_ball', isLegal: false, ballNumber: 6, batterRuns: 1, wicket: { isWicket: false } };
+      expect(isOverCompletedDelivery({ ball: nbSixth })).toBe(false);
+      expect(shouldGenerateAICommentary({ ball: nbSixth, mode: 'selective' })).toEqual({
+        generate: false,
+        reasons: [],
+      });
+
+      // Legal delivery on ballNumber 6 -> over completed
+      const legalSixth = { deliveryType: 'normal', isLegal: true, ballNumber: 6, batterRuns: 0, wicket: { isWicket: false } };
+      expect(isOverCompletedDelivery({ ball: legalSixth })).toBe(true);
+      expect(shouldGenerateAICommentary({ ball: legalSixth, mode: 'selective' })).toEqual({
+        generate: true,
+        reasons: ['over_completed'],
+      });
+
+      // Dot ball / single skipped; boundary / wicket / milestone / innings end triggered
+      expect(
+        shouldGenerateAICommentary({
+          ball: { deliveryType: 'normal', isLegal: true, ballNumber: 2, batterRuns: 1, wicket: { isWicket: false } },
+          match: { totalRuns: 10 },
+          matchUpdate: { totalRuns: 11 },
+          mode: 'selective',
+        }).generate,
+      ).toBe(false);
+
+      // Multiple simultaneous events produce single true decision with all reasons
+      const multi = shouldGenerateAICommentary({
+        ball: { deliveryType: 'normal', isLegal: true, ballNumber: 6, batterRuns: 6, wicket: { isWicket: false } },
+        match: { totalRuns: 46 },
+        matchUpdate: { totalRuns: 52 },
+        meta: { overCompleted: true, inningsEnded: true },
+        mode: 'selective',
+      });
+      expect(multi.generate).toBe(true);
+      expect(multi.reasons).toEqual(['boundary', 'over_completed', 'innings_ended', 'team_milestone']);
+
+      // Explicit mode='all' preserves backward-compatible every-ball behavior
+      expect(shouldGenerateAICommentary({ ball: wideSixth, mode: 'all' })).toEqual({
+        generate: true,
+        reasons: ['mode_all'],
+      });
+    });
+
+    it('reconciliation skips intentionally omitted ordinary deliveries and backfills key moments', async () => {
+      const match = await Match.create({
+        teamA: 'India',
+        teamB: 'Australia',
+        oversLimit: 20,
+        status: 'live',
+        currentInnings: 1,
+        battingTeam: 'India',
+        bowlingTeam: 'Australia',
+        totalRuns: 6,
+        wickets: 1,
+        legalBalls: 3,
+        currentOver: 0,
+        ballInOver: 3,
+        striker: 'Rohit Sharma',
+        nonStriker: 'Shubman Gill',
+        lastSeq: 4,
+        cycleNumber: 1,
+      });
+
+      await Ball.create([
+        {
+          matchId: match._id, cycleNumber: 1, innings: 1, seq: 1, over: 0, ballNumber: 1,
+          batter: 'Rohit Sharma', nonStriker: 'Shubman Gill', bowler: 'Mitchell Starc',
+          batterRuns: 1, extras: { wide: 0, noBall: 0, bye: 0, legBye: 0, total: 0 }, totalRuns: 1,
+          isLegal: true, deliveryType: 'normal', wicket: { isWicket: false },
+        },
+        {
+          matchId: match._id, cycleNumber: 1, innings: 1, seq: 2, over: 0, ballNumber: 2,
+          batter: 'Shubman Gill', nonStriker: 'Rohit Sharma', bowler: 'Mitchell Starc',
+          batterRuns: 4, extras: { wide: 0, noBall: 0, bye: 0, legBye: 0, total: 0 }, totalRuns: 4,
+          isLegal: true, deliveryType: 'normal', wicket: { isWicket: false },
+        },
+        {
+          matchId: match._id, cycleNumber: 1, innings: 1, seq: 3, over: 0, ballNumber: 3,
+          batter: 'Shubman Gill', nonStriker: 'Rohit Sharma', bowler: 'Mitchell Starc',
+          batterRuns: 0, extras: { wide: 1, noBall: 0, bye: 0, legBye: 0, total: 1 }, totalRuns: 1,
+          isLegal: false, deliveryType: 'wide', wicket: { isWicket: false },
+        },
+        {
+          matchId: match._id, cycleNumber: 1, innings: 1, seq: 4, over: 0, ballNumber: 3,
+          batter: 'Shubman Gill', nonStriker: 'Rohit Sharma', bowler: 'Mitchell Starc',
+          batterRuns: 0, extras: { wide: 0, noBall: 0, bye: 0, legBye: 0, total: 0 }, totalRuns: 0,
+          isLegal: true, deliveryType: 'normal', wicket: { isWicket: true, kind: 'bowled', dismissedBatter: 'Shubman Gill' },
+        },
+      ]);
+
+      const stats = await reconcileMissingAIJobs({
+        matchId: match._id.toString(),
+        commentaryMode: 'selective',
+      });
+
+      expect(stats.commentaryMissingDetected).toBe(2);
+      expect(stats.commentaryJobsCreated).toBe(2);
+
+      const createdSeqs = (
+        await AIJob.find({ matchId: match._id, jobType: 'commentary' }).sort({ seq: 1 }).lean()
+      ).map((j) => j.seq);
+      expect(createdSeqs).toEqual([2, 4]);
     });
   });
 });

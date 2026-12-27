@@ -151,6 +151,7 @@ export async function startServer({
 
     aiJobReconciliationRunner = createAIJobReconciliationRunner({
       instanceId: env.instanceId,
+      commentaryMode: aiConfig.commentaryMode,
       ...aiReconciliationOptions,
     });
     await aiJobReconciliationRunner.start();

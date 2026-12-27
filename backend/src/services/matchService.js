@@ -488,7 +488,14 @@ async function executeScoringAttempt({
     }
 
     const commentaryJob = await enqueueCommentaryJob(
-      { ball: savedBall, match, matchUpdate: computed.matchUpdate, session },
+      {
+        ball: savedBall,
+        match,
+        matchUpdate: computed.matchUpdate,
+        meta: computed.meta,
+        commentaryMode: deps.commentaryMode,
+        session,
+      },
       { AIJobModel },
     );
     if (commentaryJob) onAIJobSaved?.(commentaryJob);

@@ -280,7 +280,8 @@ describe('Phase 10.4 — Ball-by-Ball Commentary & AI Commentary', () => {
     });
 
     expect(await screen.findByText(/wide ball/i)).toBeInTheDocument();
-    expect(screen.getByText(/generating ai commentary/i)).toBeInTheDocument();
+    // Selective mode: ordinary wide ball does not show a stuck "Generating AI commentary..." state
+    expect(screen.queryByText(/generating ai commentary/i)).not.toBeInTheDocument();
 
     // Duplicate ball seq 3 is ignored
     act(() => {

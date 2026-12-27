@@ -86,14 +86,17 @@ describe('Phase 9 — AI Commentary, Ask Match & Innings Summary', () => {
   let app;
   let prevJwtSecret;
   let prevJwtExpiresIn;
+  let prevCommentaryMode;
   let fanUser;
   let fanToken;
 
   beforeAll(async () => {
     prevJwtSecret = process.env.JWT_SECRET;
     prevJwtExpiresIn = process.env.JWT_EXPIRES_IN;
+    prevCommentaryMode = process.env.AI_COMMENTARY_MODE;
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     process.env.JWT_EXPIRES_IN = '1h';
+    process.env.AI_COMMENTARY_MODE = 'all';
 
     await connectDB(TEST_MONGO_URI);
     await Promise.all([
@@ -156,6 +159,9 @@ describe('Phase 9 — AI Commentary, Ask Match & Innings Summary', () => {
 
     if (prevJwtExpiresIn === undefined) delete process.env.JWT_EXPIRES_IN;
     else process.env.JWT_EXPIRES_IN = prevJwtExpiresIn;
+
+    if (prevCommentaryMode === undefined) delete process.env.AI_COMMENTARY_MODE;
+    else process.env.AI_COMMENTARY_MODE = prevCommentaryMode;
   });
 
   async function createSampleMatch(overrides = {}) {
@@ -969,6 +975,7 @@ describe('Phase 9 — AI Commentary, Ask Match & Innings Summary', () => {
         workerMatchId: null,
         workerCycleNumber: null,
         workerMaxJobsPerRun: null,
+        commentaryMode: 'selective',
       });
 
       const resolved = createAIProviderFromConfig({ config: cfg });

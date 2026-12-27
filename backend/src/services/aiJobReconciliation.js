@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { AIJob } from '../models/AIJob.js';
 import { Ball } from '../models/Ball.js';
 import { Match } from '../models/Match.js';
+import { shouldGenerateAICommentary } from './aiCommentaryPolicy.js';
 import { enqueueCommentaryJob, enqueueInningsSummaryJob } from './aiJobWorker.js';
 
 const DEFAULT_BATCH_SIZE = 50;
@@ -52,6 +53,8 @@ export async function reconcileMissingAIJobs(options = {}, deps = {}) {
     ? new mongoose.Types.ObjectId(String(options.matchId))
     : null;
   const log = options.logger ?? null;
+  const commentaryMode =
+    options.commentaryMode ?? process.env.AI_COMMENTARY_MODE ?? 'selective';
 
   const stats = {
     commentaryMissingDetected: 0,
@@ -99,9 +102,16 @@ export async function reconcileMissingAIJobs(options = {}, deps = {}) {
       existingJobs.map((j) => `${j.matchId.toString()}:${j.seq}`),
     );
 
-    const missingBalls = ballBatch.filter(
-      (b) => !existingJobKeys.has(`${b.matchId.toString()}:${b.seq}`),
-    );
+    const missingBalls = ballBatch.filter((b) => {
+      if (existingJobKeys.has(`${b.matchId.toString()}:${b.seq}`)) {
+        return false;
+      }
+      const policy = shouldGenerateAICommentary({
+        ball: b,
+        mode: commentaryMode,
+      });
+      return policy.generate;
+    });
 
     if (missingBalls.length > 0) {
       stats.commentaryMissingDetected += missingBalls.length;
@@ -128,6 +138,7 @@ export async function reconcileMissingAIJobs(options = {}, deps = {}) {
             ball,
             match: { ...match, cycleNumber: ball.cycleNumber ?? match.cycleNumber ?? 1 },
             matchUpdate,
+            commentaryMode,
           },
           { AIJobModel },
         );

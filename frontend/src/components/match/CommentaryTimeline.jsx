@@ -73,6 +73,14 @@ function describeDelivery(ball) {
   };
 }
 
+function isKeyMomentDelivery(ball) {
+  if (!ball) return false;
+  if (ball.wicket?.isWicket) return true;
+  if (ball.batterRuns === 4 || ball.batterRuns === 6) return true;
+  if (ball.isLegal === true && Number(ball.ballNumber) === 6) return true;
+  return false;
+}
+
 export function CommentaryTimeline({
   balls,
   commentaryBySeq,
@@ -171,28 +179,30 @@ export function CommentaryTimeline({
                   </div>
                 </div>
 
-                <div className="kb-commentary-ai" aria-label="AI commentary">
-                  <span className="kb-commentary-ai__tag">AI Commentary</span>
-                  {aiEntry?.text ? (
-                    <p className="kb-commentary-ai__text">{aiEntry.text}</p>
-                  ) : authRequired ? (
-                    <p className="kb-commentary-ai__pending">
-                      Sign in as a fan to view AI-generated commentary.
-                    </p>
-                  ) : error ? (
-                    <p className="kb-commentary-ai__pending">
-                      AI commentary unavailable right now.
-                    </p>
-                  ) : matchStatus === 'completed' ? (
-                    <p className="kb-commentary-ai__pending">
-                      AI commentary unavailable for this delivery.
-                    </p>
-                  ) : (
-                    <p className="kb-commentary-ai__pending">
-                      Generating AI commentary...
-                    </p>
-                  )}
-                </div>
+                {aiEntry?.text || isKeyMomentDelivery(ball) ? (
+                  <div className="kb-commentary-ai" aria-label="AI commentary">
+                    <span className="kb-commentary-ai__tag">AI Commentary</span>
+                    {aiEntry?.text ? (
+                      <p className="kb-commentary-ai__text">{aiEntry.text}</p>
+                    ) : authRequired ? (
+                      <p className="kb-commentary-ai__pending">
+                        Sign in as a fan to view AI-generated commentary.
+                      </p>
+                    ) : error ? (
+                      <p className="kb-commentary-ai__pending">
+                        AI commentary unavailable right now.
+                      </p>
+                    ) : matchStatus === 'completed' ? (
+                      <p className="kb-commentary-ai__pending">
+                        AI commentary unavailable for this delivery.
+                      </p>
+                    ) : (
+                      <p className="kb-commentary-ai__pending">
+                        Generating AI commentary...
+                      </p>
+                    )}
+                  </div>
+                ) : null}
               </li>
             );
           })}

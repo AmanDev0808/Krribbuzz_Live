@@ -304,6 +304,7 @@ const aiConfigSchema = z
     AI_WORKER_MATCH_ID: aiWorkerMatchIdSchema.default(null),
     AI_WORKER_CYCLE_NUMBER: aiWorkerCycleNumberSchema.default(null),
     AI_WORKER_MAX_JOBS_PER_RUN: aiWorkerMaxJobsSchema.default(null),
+    AI_COMMENTARY_MODE: z.enum(['selective', 'all']).default('selective'),
   })
   .superRefine((data, ctx) => {
     if (data.AI_PROVIDER === 'openai' && !data.OPENAI_API_KEY) {
@@ -349,6 +350,7 @@ export function getAIConfig(rawEnv = process.env) {
     workerMatchId: parsed.data.AI_WORKER_MATCH_ID,
     workerCycleNumber: parsed.data.AI_WORKER_CYCLE_NUMBER,
     workerMaxJobsPerRun: parsed.data.AI_WORKER_MAX_JOBS_PER_RUN,
+    commentaryMode: parsed.data.AI_COMMENTARY_MODE,
   });
 }
 
