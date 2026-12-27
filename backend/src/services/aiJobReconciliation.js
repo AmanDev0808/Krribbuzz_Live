@@ -1,7 +1,13 @@
 import mongoose from 'mongoose';
+import crypto from 'node:crypto';
 import { AIJob } from '../models/AIJob.js';
 import { Ball } from '../models/Ball.js';
 import { Match } from '../models/Match.js';
+import {
+  acquireDistributedLock,
+  releaseDistributedLock,
+  startLockRenewal,
+} from '../utils/distributedJobLock.js';
 import { shouldGenerateAICommentary } from './aiCommentaryPolicy.js';
 import { enqueueCommentaryJob, enqueueInningsSummaryJob } from './aiJobWorker.js';
 
@@ -53,6 +59,7 @@ export async function reconcileMissingAIJobs(options = {}, deps = {}) {
     ? new mongoose.Types.ObjectId(String(options.matchId))
     : null;
   const log = options.logger ?? null;
+  const isLockLost = typeof options.isLockLost === 'function' ? options.isLockLost : () => false;
   const commentaryMode =
     options.commentaryMode ?? process.env.AI_COMMENTARY_MODE ?? 'selective';
 
@@ -71,6 +78,11 @@ export async function reconcileMissingAIJobs(options = {}, deps = {}) {
   const matchCache = new Map();
 
   while (true) {
+    if (isLockLost()) {
+      log?.('warn', 'reconciliation_aborted_lock_lost', { phase: 'commentary' });
+      return { ...stats, abortedLockLost: true };
+    }
+
     const ballQuery = {};
     if (matchIdFilter) ballQuery.matchId = matchIdFilter;
     if (lastBallId) ballQuery._id = { $gt: lastBallId };
@@ -129,6 +141,10 @@ export async function reconcileMissingAIJobs(options = {}, deps = {}) {
       }
 
       for (const ball of missingBalls) {
+        if (isLockLost()) {
+          log?.('warn', 'reconciliation_aborted_lock_lost', { phase: 'commentary_enqueue' });
+          return { ...stats, abortedLockLost: true };
+        }
         const match = matchCache.get(ball.matchId.toString());
         if (!match) continue;
 
@@ -170,6 +186,11 @@ export async function reconcileMissingAIJobs(options = {}, deps = {}) {
   let lastMatchId = null;
 
   while (true) {
+    if (isLockLost()) {
+      log?.('warn', 'reconciliation_aborted_lock_lost', { phase: 'innings_summary' });
+      return { ...stats, abortedLockLost: true };
+    }
+
     const matchQuery = {
       $or: [
         { status: { $in: ['innings_break', 'completed'] } },
@@ -240,6 +261,10 @@ export async function reconcileMissingAIJobs(options = {}, deps = {}) {
       );
 
       for (const item of candidates) {
+        if (isLockLost()) {
+          log?.('warn', 'reconciliation_aborted_lock_lost', { phase: 'summary_enqueue' });
+          return { ...stats, abortedLockLost: true };
+        }
         const key = `${item.match._id.toString()}:${item.cycleNumber}:${item.innings}`;
         if (existingSummaryKeys.has(key)) continue;
 
@@ -307,6 +332,10 @@ export function createAIJobReconciliationRunner(options = {}) {
   const maxRetryDelayMs = options.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
   const maxStartupRetries = options.maxStartupRetries ?? DEFAULT_MAX_STARTUP_RETRIES;
   const matchId = options.matchId ?? undefined;
+  const commentaryMode = options.commentaryMode ?? undefined;
+  const lockTtlMs = options.lockTtlMs ?? Math.max(intervalMs, 30_000);
+  const lockKey = options.lockKey ?? `lock:ai_job_reconciliation:${matchId || 'all'}`;
+  const getRedisClient = options.getRedisClient;
   const reconcileFn = options.reconcileFn ?? reconcileMissingAIJobs;
   const deps = options.deps ?? {};
 
@@ -314,6 +343,8 @@ export function createAIJobReconciliationRunner(options = {}) {
     options.logger ??
     ((level, event, details = {}) => {
       const entry = JSON.stringify({
+        timestamp: new Date().toISOString(),
+        level,
         component: 'AIJobReconciliation',
         instanceId,
         event,
@@ -329,16 +360,27 @@ export function createAIJobReconciliationRunner(options = {}) {
   let retryTimer = null;
   let inFlightPromise = null;
   let consecutiveFailures = 0;
+  let skippedCount = 0;
+  let activeLock = null;
 
   function clearTimers() {
     if (periodicTimer) {
-      clearInterval(periodicTimer);
+      clearTimeout(periodicTimer);
       periodicTimer = null;
     }
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;
     }
+  }
+
+  function scheduleNextPeriodic() {
+    if (!running || intervalMs <= 0 || periodicTimer) return;
+    periodicTimer = setTimeout(() => {
+      periodicTimer = null;
+      void runOnce('periodic');
+    }, intervalMs);
+    periodicTimer.unref?.();
   }
 
   function computeRetryDelayMs(failureCount) {
@@ -371,20 +413,64 @@ export function createAIJobReconciliationRunner(options = {}) {
 
   async function runOnce(trigger = 'manual') {
     if (inFlightPromise) {
-      return inFlightPromise;
+      skippedCount += 1;
+      log('warn', 'reconciliation_skipped', { trigger, reason: 'already_running' });
+      return { ok: false, skipped: true, reason: 'already_running' };
     }
 
     inFlightPromise = (async () => {
-      log('info', 'reconciliation_started', { trigger });
+      let lockRenewal = null;
+      let lockLost = false;
+
       try {
-        const stats = await reconcileFn({ batchSize, matchId, logger: log }, deps);
+        const ownerId = `${instanceId}:${crypto.randomUUID()}`;
+        const lock = await acquireDistributedLock({
+          key: lockKey,
+          ownerId,
+          ttlMs: lockTtlMs,
+          ...(getRedisClient ? { getRedisClient } : {}),
+        });
+
+        if (!lock.acquired) {
+          skippedCount += 1;
+          log('info', 'reconciliation_skipped', { trigger, reason: 'lock_held', lockKey });
+          return { ok: false, skipped: true, reason: 'lock_held' };
+        }
+
+        activeLock = { key: lockKey, ownerId, mode: lock.mode };
+        lockRenewal = startLockRenewal({
+          key: lockKey,
+          ownerId,
+          mode: lock.mode,
+          ttlMs: lockTtlMs,
+          ...(options.lockRenewIntervalMs !== undefined
+            ? { renewIntervalMs: options.lockRenewIntervalMs }
+            : {}),
+          ...(getRedisClient ? { getRedisClient } : {}),
+          onLockLost: () => {
+            lockLost = true;
+            log('warn', 'reconciliation_lock_lost', { trigger, lockKey });
+          },
+        });
+        log('info', 'reconciliation_started', { trigger, lockMode: lock.mode });
+
+        const stats = await reconcileFn(
+          {
+            batchSize,
+            matchId,
+            ...(commentaryMode !== undefined ? { commentaryMode } : {}),
+            logger: log,
+            isLockLost: () => lockLost,
+          },
+          deps,
+        );
         consecutiveFailures = 0;
         if (retryTimer) {
           clearTimeout(retryTimer);
           retryTimer = null;
         }
-        log('info', 'reconciliation_completed', { trigger, ...stats });
-        return { ok: true, stats };
+        log('info', 'reconciliation_completed', { trigger, lockLost, ...stats });
+        return { ok: true, stats, ...(lockLost ? { lockLost: true } : {}) };
       } catch (err) {
         consecutiveFailures += 1;
         log('error', 'reconciliation_failed', {
@@ -397,7 +483,21 @@ export function createAIJobReconciliationRunner(options = {}) {
         }
         return { ok: false, error: err };
       } finally {
+        if (lockRenewal) {
+          await lockRenewal.stop();
+        }
+        const lockToRelease = activeLock;
+        activeLock = null;
+        if (lockToRelease && !lockLost) {
+          await releaseDistributedLock({
+            ...lockToRelease,
+            ...(getRedisClient ? { getRedisClient } : {}),
+          });
+        }
         inFlightPromise = null;
+        if (running && trigger !== 'startup') {
+          scheduleNextPeriodic();
+        }
       }
     })();
 
@@ -409,12 +509,8 @@ export function createAIJobReconciliationRunner(options = {}) {
     running = true;
 
     const initial = await runOnce('startup');
-
     if (running && intervalMs > 0) {
-      periodicTimer = setInterval(() => {
-        void runOnce('periodic');
-      }, intervalMs);
-      periodicTimer.unref?.();
+      scheduleNextPeriodic();
     }
 
     return initial;
@@ -426,6 +522,14 @@ export function createAIJobReconciliationRunner(options = {}) {
     if (inFlightPromise) {
       await inFlightPromise;
     }
+    if (activeLock) {
+      const lockToRelease = activeLock;
+      activeLock = null;
+      await releaseDistributedLock({
+        ...lockToRelease,
+        ...(getRedisClient ? { getRedisClient } : {}),
+      });
+    }
     log('info', 'reconciliation_stopped', {});
   }
 
@@ -436,6 +540,7 @@ export function createAIJobReconciliationRunner(options = {}) {
     getStatus: () => ({
       running,
       consecutiveFailures,
+      skippedCount,
       inFlight: Boolean(inFlightPromise),
     }),
   };

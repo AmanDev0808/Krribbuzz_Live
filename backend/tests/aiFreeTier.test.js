@@ -11,7 +11,8 @@ import { InningsSummary } from '../src/models/InningsSummary.js';
 import { Match } from '../src/models/Match.js';
 import { Outbox } from '../src/models/Outbox.js';
 import { isOverCompletedDelivery, shouldGenerateAICommentary } from '../src/services/aiCommentaryPolicy.js';
-import { reconcileMissingAIJobs } from '../src/services/aiJobReconciliation.js';
+import { createAIJobReconciliationRunner, reconcileMissingAIJobs } from '../src/services/aiJobReconciliation.js';
+import { createSettlementRecoveryRunner } from '../src/services/predictionService.js';
 import { createAIJobWorker, enqueueCommentaryJob, enqueueInningsSummaryJob } from '../src/services/aiJobWorker.js';
 import { classifyAIProviderError } from '../src/services/aiProvider.js';
 import {
@@ -1138,6 +1139,89 @@ describe('Gemini Free Tier Optimizations', () => {
         await AIJob.find({ matchId: match._id, jobType: 'commentary' }).sort({ seq: 1 }).lean()
       ).map((j) => j.seq);
       expect(createdSeqs).toEqual([2, 4]);
+    });
+  });
+
+  describe('Overlap-safe periodic runners & distributed lock', () => {
+    it('prevents overlapping reconciliation ticks, forwards commentaryMode, and respects Redis lock', async () => {
+      const logs = [];
+      let calls = 0;
+      let receivedMode = null;
+      let releaseRun;
+
+      const runner = createAIJobReconciliationRunner({
+        instanceId: 'overlap-test-1',
+        commentaryMode: 'selective',
+        intervalMs: 0,
+        logger: (level, event, details) => logs.push({ level, event, ...details }),
+        reconcileFn: async (opts) => {
+          calls += 1;
+          receivedMode = opts.commentaryMode;
+          await new Promise((r) => {
+            releaseRun = r;
+          });
+          return { commentaryMissingDetected: 0, commentaryJobsCreated: 0 };
+        },
+      });
+
+      const first = runner.runOnce('periodic');
+      await new Promise((r) => setTimeout(r, 15));
+      const second = await runner.runOnce('periodic');
+      expect(second).toMatchObject({ ok: false, skipped: true, reason: 'already_running' });
+      expect(calls).toBe(1);
+      expect(receivedMode).toBe('selective');
+      expect(logs.some((l) => l.event === 'reconciliation_skipped' && l.reason === 'already_running')).toBe(true);
+
+      releaseRun();
+      await first;
+      await runner.stop();
+
+      // Distributed lock held by another instance skips cleanly
+      const lockLogs = [];
+      const lockedRunner = createAIJobReconciliationRunner({
+        instanceId: 'overlap-test-2',
+        intervalMs: 0,
+        getRedisClient: () => ({
+          isReady: true,
+          set: vi.fn().mockResolvedValue(null),
+          eval: vi.fn().mockResolvedValue(0),
+        }),
+        logger: (level, event, details) => lockLogs.push({ level, event, ...details }),
+        reconcileFn: vi.fn(),
+      });
+      const lockedResult = await lockedRunner.runOnce('periodic');
+      expect(lockedResult).toMatchObject({ ok: false, skipped: true, reason: 'lock_held' });
+      expect(lockLogs.some((l) => l.event === 'reconciliation_skipped' && l.reason === 'lock_held')).toBe(true);
+    });
+
+    it('prevents overlapping settlement recovery ticks and logs recovery_skipped', async () => {
+      const logs = [];
+      let calls = 0;
+      let releaseRun;
+
+      const runner = createSettlementRecoveryRunner({
+        instanceId: 'recovery-overlap-1',
+        intervalMs: 0,
+        logger: (level, event, details) => logs.push({ level, event, ...details }),
+        recoverFn: async () => {
+          calls += 1;
+          await new Promise((r) => {
+            releaseRun = r;
+          });
+          return [];
+        },
+      });
+
+      const first = runner.runOnce('periodic');
+      await new Promise((r) => setTimeout(r, 15));
+      const second = await runner.runOnce('periodic');
+      expect(second).toMatchObject({ ok: false, skipped: true, reason: 'already_running' });
+      expect(calls).toBe(1);
+      expect(logs.some((l) => l.event === 'recovery_skipped' && l.reason === 'already_running')).toBe(true);
+
+      releaseRun();
+      await first;
+      await runner.stop();
     });
   });
 });

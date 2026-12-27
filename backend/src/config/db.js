@@ -1,3 +1,4 @@
+import dns from 'node:dns';
 import mongoose from 'mongoose';
 import { redactUri } from './env.js';
 
@@ -20,11 +21,26 @@ function registerConnectionListeners() {
   });
 }
 
+function ensureSrvDnsServers(mongoUri) {
+  if (!String(mongoUri).startsWith('mongodb+srv://')) return;
+  try {
+    const servers = dns.getServers();
+    const onlyLoopback =
+      servers.length > 0 && servers.every((s) => s === '127.0.0.1' || s === '::1');
+    if (onlyLoopback) {
+      dns.setServers(['8.8.8.8', '1.1.1.1']);
+    }
+  } catch {
+    // Keep system default DNS if setServers is unavailable.
+  }
+}
+
 export async function connectDB(mongoUri) {
   if (!mongoUri) {
     throw new Error('MongoDB connection failed: MONGO_URI is missing');
   }
 
+  ensureSrvDnsServers(mongoUri);
   registerConnectionListeners();
 
   try {

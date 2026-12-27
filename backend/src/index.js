@@ -202,11 +202,31 @@ export async function startServer({
         ...workerOpts,
       });
       void aiJobWorker.start().catch((err) => {
-        console.error(`[AIJobWorker] Background start error: ${err.message}`);
+        console.error(
+          JSON.stringify({
+            timestamp: new Date().toISOString(),
+            level: 'error',
+            component: 'AIJobWorker',
+            instanceId: env.instanceId,
+            event: 'ai_worker_background_start_error',
+            error: err.message,
+          }),
+        );
       });
     } else if (aiConfig.provider !== 'disabled') {
-      console.log(
-        '[AIJobWorker] Disabled via AI_WORKER_ENABLED=false; background AI jobs will not be processed',
+      console.warn(
+        JSON.stringify({
+          timestamp: new Date().toISOString(),
+          level: 'warn',
+          component: 'AIJobWorker',
+          instanceId: env.instanceId,
+          event: 'ai_worker_disabled',
+          reason: 'AI_WORKER_ENABLED=false',
+          commentaryMode: aiConfig.commentaryMode,
+          reconciliationActive: true,
+          message:
+            'Background AIJobWorker is disabled on this instance (expected if offloaded to a separate worker or paused for quota safety). AIJobReconciliation remains active and will enqueue missing jobs.',
+        }),
       );
     }
 

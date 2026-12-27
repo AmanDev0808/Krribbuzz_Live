@@ -1,5 +1,11 @@
 import mongoose from 'mongoose';
 import { Ball } from '../models/Ball.js';
+import crypto from 'node:crypto';
+import {
+  acquireDistributedLock,
+  releaseDistributedLock,
+  startLockRenewal,
+} from '../utils/distributedJobLock.js';
 import { Match } from '../models/Match.js';
 import { Outbox } from '../models/Outbox.js';
 import { PREDICTION_BUCKETS, Prediction } from '../models/Prediction.js';
@@ -454,6 +460,7 @@ export async function recoverPendingOverSettlements(matchId, deps = {}) {
   const PredictionModel = deps.PredictionModel ?? Prediction;
   const BallModel = deps.BallModel ?? Ball;
   const MatchModel = deps.MatchModel ?? Match;
+  const isLockLost = typeof deps.isLockLost === 'function' ? deps.isLockLost : () => false;
 
   const filter = { status: 'pending' };
   if (matchId) {
@@ -479,6 +486,9 @@ export async function recoverPendingOverSettlements(matchId, deps = {}) {
   const results = [];
 
   for (const group of pendingGroups) {
+    if (isLockLost()) {
+      break;
+    }
     const { matchId: gMatchId, cycleNumber, innings, over } = group._id;
     const gMatchIdStr = gMatchId.toString();
 
@@ -555,12 +565,17 @@ export function createSettlementRecoveryRunner(options = {}) {
   const baseRetryDelayMs = options.baseRetryDelayMs ?? 1_000;
   const maxRetryDelayMs = options.maxRetryDelayMs ?? 15_000;
   const maxStartupRetries = options.maxStartupRetries ?? 5;
+  const lockTtlMs = options.lockTtlMs ?? Math.max(intervalMs, 30_000);
+  const lockKey = options.lockKey ?? `lock:settlement_recovery:${matchId || 'all'}`;
+  const getRedisClient = options.getRedisClient;
   const recoverFn = options.recoverFn ?? recoverPendingOverSettlements;
   const deps = options.deps ?? {};
   const log =
     options.logger ??
     ((level, event, details = {}) => {
       const entry = JSON.stringify({
+        timestamp: new Date().toISOString(),
+        level,
         component: 'SettlementRecovery',
         instanceId,
         event,
@@ -576,16 +591,27 @@ export function createSettlementRecoveryRunner(options = {}) {
   let retryTimer = null;
   let inFlightPromise = null;
   let consecutiveFailures = 0;
+  let skippedCount = 0;
+  let activeLock = null;
 
   function clearTimers() {
     if (periodicTimer) {
-      clearInterval(periodicTimer);
+      clearTimeout(periodicTimer);
       periodicTimer = null;
     }
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;
     }
+  }
+
+  function scheduleNextPeriodic() {
+    if (!running || intervalMs <= 0 || periodicTimer) return;
+    periodicTimer = setTimeout(() => {
+      periodicTimer = null;
+      void runOnce('periodic');
+    }, intervalMs);
+    periodicTimer.unref?.();
   }
 
   function computeRetryDelayMs(failureCount) {
@@ -618,13 +644,51 @@ export function createSettlementRecoveryRunner(options = {}) {
 
   async function runOnce(trigger = 'manual') {
     if (inFlightPromise) {
-      return inFlightPromise;
+      skippedCount += 1;
+      log('warn', 'recovery_skipped', { trigger, reason: 'already_running' });
+      return { ok: false, skipped: true, reason: 'already_running' };
     }
 
     inFlightPromise = (async () => {
-      log('info', 'recovery_started', { trigger });
+      let lockRenewal = null;
+      let lockLost = false;
+
       try {
-        const results = await recoverFn(matchId, deps);
+        const ownerId = `${instanceId}:${crypto.randomUUID()}`;
+        const lock = await acquireDistributedLock({
+          key: lockKey,
+          ownerId,
+          ttlMs: lockTtlMs,
+          ...(getRedisClient ? { getRedisClient } : {}),
+        });
+
+        if (!lock.acquired) {
+          skippedCount += 1;
+          log('info', 'recovery_skipped', { trigger, reason: 'lock_held', lockKey });
+          return { ok: false, skipped: true, reason: 'lock_held' };
+        }
+
+        activeLock = { key: lockKey, ownerId, mode: lock.mode };
+        lockRenewal = startLockRenewal({
+          key: lockKey,
+          ownerId,
+          mode: lock.mode,
+          ttlMs: lockTtlMs,
+          ...(options.lockRenewIntervalMs !== undefined
+            ? { renewIntervalMs: options.lockRenewIntervalMs }
+            : {}),
+          ...(getRedisClient ? { getRedisClient } : {}),
+          onLockLost: () => {
+            lockLost = true;
+            log('warn', 'recovery_lock_lost', { trigger, lockKey });
+          },
+        });
+        log('info', 'recovery_started', { trigger, lockMode: lock.mode });
+
+        const results = await recoverFn(matchId, {
+          ...deps,
+          isLockLost: () => lockLost,
+        });
         consecutiveFailures = 0;
         if (retryTimer) {
           clearTimeout(retryTimer);
@@ -633,10 +697,11 @@ export function createSettlementRecoveryRunner(options = {}) {
         const totalSettled = results.reduce((sum, r) => sum + (r.settledCount || 0), 0);
         log('info', 'recovery_completed', {
           trigger,
+          lockLost,
           oversRecovered: results.length,
           predictionsSettled: totalSettled,
         });
-        return { ok: true, results };
+        return { ok: true, results, ...(lockLost ? { lockLost: true } : {}) };
       } catch (err) {
         consecutiveFailures += 1;
         log('error', 'recovery_failed', {
@@ -649,7 +714,21 @@ export function createSettlementRecoveryRunner(options = {}) {
         }
         return { ok: false, error: err };
       } finally {
+        if (lockRenewal) {
+          await lockRenewal.stop();
+        }
+        const lockToRelease = activeLock;
+        activeLock = null;
+        if (lockToRelease && !lockLost) {
+          await releaseDistributedLock({
+            ...lockToRelease,
+            ...(getRedisClient ? { getRedisClient } : {}),
+          });
+        }
         inFlightPromise = null;
+        if (running && trigger !== 'startup') {
+          scheduleNextPeriodic();
+        }
       }
     })();
 
@@ -661,12 +740,8 @@ export function createSettlementRecoveryRunner(options = {}) {
     running = true;
 
     const initialResult = await runOnce('startup');
-
     if (running && intervalMs > 0) {
-      periodicTimer = setInterval(() => {
-        void runOnce('periodic');
-      }, intervalMs);
-      periodicTimer.unref?.();
+      scheduleNextPeriodic();
     }
 
     return initialResult;
@@ -677,6 +752,14 @@ export function createSettlementRecoveryRunner(options = {}) {
     clearTimers();
     if (inFlightPromise) {
       await inFlightPromise;
+    }
+    if (activeLock) {
+      const lockToRelease = activeLock;
+      activeLock = null;
+      await releaseDistributedLock({
+        ...lockToRelease,
+        ...(getRedisClient ? { getRedisClient } : {}),
+      });
     }
     log('info', 'recovery_stopped', {});
   }
