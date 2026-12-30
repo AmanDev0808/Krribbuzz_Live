@@ -8,7 +8,7 @@ import { Ball } from '../src/models/Ball.js';
 import { Match } from '../src/models/Match.js';
 import { User } from '../src/models/User.js';
 import { signAuthToken } from '../src/services/authService.js';
-import { recordDelivery } from '../src/services/matchService.js';
+import { recordDelivery, resolveMatch } from '../src/services/matchService.js';
 import { calculateNextDeliveryState } from '../src/services/scoringEngine.js';
 
 const TEST_JWT_SECRET = 'phase3-test-jwt-secret-key-32-chars';
@@ -825,6 +825,88 @@ describe('Phase 3 — Match & Scoring APIs, Authorization, Concurrency & Rollbac
       expect(fakeSession.endSession).toHaveBeenCalledTimes(1);
     } finally {
       startSessionSpy.mockRestore();
+    }
+  });
+
+  it('supports limit query on GET /api/matches/:id/balls returning latest N ascending and preserves full since recovery', async () => {
+    const createRes = await request(app)
+      .post('/api/matches')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        teamA: 'India',
+        teamB: 'Australia',
+        oversLimit: 5,
+        striker: 'Rohit Sharma',
+        nonStriker: 'Shubman Gill',
+      });
+    const matchId = createRes.body.match.id;
+
+    for (let i = 0; i < 5; i += 1) {
+      await request(app)
+        .post(`/api/matches/${matchId}/balls`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ bowler: 'Starc', deliveryType: 'normal', batterRuns: i % 4 });
+    }
+
+    // Latest 3 balls returned in ascending seq order [3, 4, 5] with lean JSON shape (id/matchId, no _id/__v)
+    const limitedRes = await request(app).get(`/api/matches/${matchId}/balls?limit=3`);
+    expect(limitedRes.status).toBe(200);
+    expect(limitedRes.body.balls.map((b) => b.seq)).toEqual([3, 4, 5]);
+    expect(limitedRes.body.balls[0].id).toBeTypeOf('string');
+    expect(limitedRes.body.balls[0].matchId).toBe(matchId);
+    expect(limitedRes.body.balls[0]._id).toBeUndefined();
+    expect(limitedRes.body.balls[0].__v).toBeUndefined();
+
+    // When since is provided, NEVER truncate recovery events even if limit is also passed
+    const sinceRes = await request(app).get(`/api/matches/${matchId}/balls?since=1&limit=2`);
+    expect(sinceRes.status).toBe(200);
+    expect(sinceRes.body.balls.map((b) => b.seq)).toEqual([2, 3, 4, 5]);
+
+    // Invalid limit rejected cleanly with HTTP 400
+    expect((await request(app).get(`/api/matches/${matchId}/balls?limit=0`)).status).toBe(400);
+    expect((await request(app).get(`/api/matches/${matchId}/balls?limit=201`)).status).toBe(400);
+  });
+
+  it('resolves demo match and serves match/balls with a single match lookup (no redundant findById)', async () => {
+    const match = await createSampleMatch({ oversLimit: 2 });
+    await Match.findByIdAndUpdate(match.id, { $set: { isDemo: true } });
+
+    const findOneSpy = vi.spyOn(Match, 'findOne');
+    const findByIdSpy = vi.spyOn(Match, 'findById');
+    const existsSpy = vi.spyOn(Match, 'exists');
+    try {
+      const resolved = await resolveMatch('demo', Match, { loadMatch: true });
+      expect(resolved.matchId).toBe(match.id);
+      expect(resolved.match.id).toBe(match.id);
+      expect(resolved.match.overs).toBe('0.0');
+      expect(resolved.match._id).toBeUndefined();
+      expect(resolved.match.__v).toBeUndefined();
+      expect(findOneSpy).toHaveBeenCalledTimes(1);
+      expect(findByIdSpy).not.toHaveBeenCalled();
+
+      findOneSpy.mockClear();
+      findByIdSpy.mockClear();
+      existsSpy.mockClear();
+
+      const matchRes = await request(app).get('/api/matches/demo');
+      expect(matchRes.status).toBe(200);
+      expect(matchRes.body.match.id).toBe(match.id);
+      expect(matchRes.body.match.overs).toBe('0.0');
+      expect(findOneSpy).toHaveBeenCalledTimes(1);
+      expect(findByIdSpy).not.toHaveBeenCalled();
+
+      findOneSpy.mockClear();
+      findByIdSpy.mockClear();
+      existsSpy.mockClear();
+
+      const ballsRes = await request(app).get(`/api/matches/${match.id}/balls?limit=5`);
+      expect(ballsRes.status).toBe(200);
+      expect(findByIdSpy).toHaveBeenCalledTimes(1);
+      expect(existsSpy).not.toHaveBeenCalled();
+    } finally {
+      findOneSpy.mockRestore();
+      findByIdSpy.mockRestore();
+      existsSpy.mockRestore();
     }
   });
 });

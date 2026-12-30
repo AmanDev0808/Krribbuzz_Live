@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getMatchCommentary } from '../services/match/matchApi';
 
-export function useMatchCommentary({ matchId, enabled }) {
+export function useMatchCommentary({ matchId, cycleNumber, enabled }) {
   const [commentaryBySeq, setCommentaryBySeq] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -25,7 +25,11 @@ export function useMatchCommentary({ matchId, enabled }) {
     setAuthRequired(false);
 
     try {
-      const { commentary } = await getMatchCommentary(matchId, { page: 1, limit: 100 });
+      const query = { page: 1, limit: 100 };
+      if (cycleNumber !== undefined && cycleNumber !== null) {
+        query.cycleNumber = cycleNumber;
+      }
+      const { commentary } = await getMatchCommentary(matchId, query);
       if (activeFetchIdRef.current !== fetchId || activeMatchIdRef.current !== matchId) {
         return;
       }
@@ -53,7 +57,7 @@ export function useMatchCommentary({ matchId, enabled }) {
         setLoading(false);
       }
     }
-  }, [matchId, enabled]);
+  }, [matchId, cycleNumber, enabled]);
 
   useEffect(() => {
     const matchChanged = activeMatchIdRef.current !== matchId;

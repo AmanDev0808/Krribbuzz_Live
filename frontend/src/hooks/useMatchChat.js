@@ -63,6 +63,7 @@ export function useMatchChat({ matchId, enabled = false }) {
 
   const sendingRef = useRef(false);
   const activeLoadIdRef = useRef(0);
+  const activeMatchIdRef = useRef(matchId);
   const nextCursorRef = useRef(null);
 
   useEffect(() => {
@@ -71,11 +72,7 @@ export function useMatchChat({ matchId, enabled = false }) {
 
   const loadHistory = useCallback(async () => {
     if (!matchId || !enabled) {
-      setMessages([]);
-      setHasMore(false);
-      setNextCursor(null);
       setLoading(false);
-      setHistoryError(null);
       return;
     }
 
@@ -86,13 +83,13 @@ export function useMatchChat({ matchId, enabled = false }) {
 
     try {
       const result = await getChatHistory(matchId, { limit: 30 });
-      if (activeLoadIdRef.current !== loadId) return;
+      if (activeLoadIdRef.current !== loadId || activeMatchIdRef.current !== matchId) return;
 
       setMessages((prev) => mergeUniqueMessages(prev, result.messages));
       setHasMore(result.hasMore);
       setNextCursor(result.nextCursor);
     } catch (err) {
-      if (activeLoadIdRef.current !== loadId) return;
+      if (activeLoadIdRef.current !== loadId || activeMatchIdRef.current !== matchId) return;
       setHistoryError(err?.message || 'Unable to load chat messages.');
     } finally {
       if (activeLoadIdRef.current === loadId) {
@@ -102,17 +99,25 @@ export function useMatchChat({ matchId, enabled = false }) {
   }, [matchId, enabled]);
 
   useEffect(() => {
-    setMessages([]);
-    setHasMore(false);
-    setNextCursor(null);
-    setHistoryError(null);
-    setSendError(null);
-    void loadHistory();
+    if (activeMatchIdRef.current !== matchId) {
+      activeMatchIdRef.current = matchId;
+      setMessages([]);
+      setHasMore(false);
+      setNextCursor(null);
+      setHistoryError(null);
+      setSendError(null);
+    }
+
+    if (enabled && matchId) {
+      void loadHistory();
+    } else {
+      setLoading(false);
+    }
 
     return () => {
       activeLoadIdRef.current += 1;
     };
-  }, [loadHistory]);
+  }, [matchId, enabled, loadHistory]);
 
   const loadMore = useCallback(async () => {
     if (!matchId || !enabled || !nextCursorRef.current || loadingMore) return;

@@ -16,10 +16,17 @@ export async function getMatchById(matchId, options = {}) {
 }
 
 export async function getMatchBalls(matchId, since = 0, options = {}) {
-  const query = since > 0 ? `?since=${encodeURIComponent(since)}` : '';
+  const { limit, ...requestOptions } = options || {};
+  const params = new URLSearchParams();
+  if (since > 0) {
+    params.set('since', String(since));
+  } else if (typeof limit === 'number' && Number.isInteger(limit) && limit > 0) {
+    params.set('limit', String(limit));
+  }
+  const query = params.toString();
   const payload = await apiClient.get(
-    `/api/matches/${encodeURIComponent(matchId)}/balls${query}`,
-    options,
+    `/api/matches/${encodeURIComponent(matchId)}/balls${query ? `?${query}` : ''}`,
+    requestOptions,
   );
   return Array.isArray(payload?.balls) ? payload.balls : [];
 }

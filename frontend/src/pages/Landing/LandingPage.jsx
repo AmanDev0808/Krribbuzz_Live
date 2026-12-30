@@ -156,7 +156,7 @@ export function LandingPage() {
     try {
       const resolved = await resolveMatch('demo');
       setMatch(resolved);
-      const balls = await getMatchBalls(resolved.id, 0);
+      const balls = await getMatchBalls(resolved.id, 0, { limit: 6 });
       setRecentBalls(balls.slice(-6));
     } catch (err) {
       setMatch(null);

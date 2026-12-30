@@ -10,9 +10,9 @@ import {
 import {
   createMatch,
   getMatchBalls,
-  getMatchById,
   listMatches,
   recordDelivery,
+  resolveMatch,
   resolveMatchId,
   startSecondInnings,
 } from '../services/matchService.js';
@@ -43,8 +43,9 @@ export async function listMatchesHandler(req, res, next) {
 
 export async function getMatchHandler(req, res, next) {
   try {
-    const matchId = await resolveMatchId(req.validated.params.id);
-    const match = await getMatchById(matchId);
+    const { match } = await resolveMatch(req.validated.params.id, undefined, {
+      loadMatch: true,
+    });
     return res.status(200).json({ match });
   } catch (err) {
     return next(err);
@@ -53,8 +54,13 @@ export async function getMatchHandler(req, res, next) {
 
 export async function getMatchBallsHandler(req, res, next) {
   try {
-    const matchId = await resolveMatchId(req.validated.params.id);
-    const balls = await getMatchBalls(matchId, req.validated.query);
+    const { matchId } = await resolveMatch(req.validated.params.id, undefined, {
+      loadMatch: true,
+    });
+    const balls = await getMatchBalls(matchId, {
+      ...req.validated.query,
+      skipMatchCheck: true,
+    });
     return res.status(200).json({ balls });
   } catch (err) {
     return next(err);
@@ -135,9 +141,9 @@ export async function getMyPredictionsHandler(req, res, next) {
 
 export async function getLeaderboardHandler(req, res, next) {
   try {
-    const matchId = await resolveMatchId(req.validated.params.id);
-    // Verify match exists
-    await getMatchById(matchId);
+    const { matchId } = await resolveMatch(req.validated.params.id, undefined, {
+      loadMatch: true,
+    });
     const { cycleNumber, limit } = req.validated.query;
     const leaderboard = await getMatchLeaderboard(matchId, { cycleNumber, limit });
     return res.status(200).json({
@@ -193,8 +199,9 @@ export async function askMatchHandler(req, res, next) {
 
 export async function getCommentaryHandler(req, res, next) {
   try {
-    const matchId = await resolveMatchId(req.validated.params.id);
-    await getMatchById(matchId);
+    const { matchId } = await resolveMatch(req.validated.params.id, undefined, {
+      loadMatch: true,
+    });
     const result = await getMatchCommentary(matchId, req.validated.query);
     return res.status(200).json(result);
   } catch (err) {
@@ -204,8 +211,9 @@ export async function getCommentaryHandler(req, res, next) {
 
 export async function getSummaryHandler(req, res, next) {
   try {
-    const matchId = await resolveMatchId(req.validated.params.id);
-    await getMatchById(matchId);
+    const { matchId } = await resolveMatch(req.validated.params.id, undefined, {
+      loadMatch: true,
+    });
     const result = await getMatchInningsSummary(matchId, req.validated.query);
     return res.status(200).json(result);
   } catch (err) {

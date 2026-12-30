@@ -701,6 +701,26 @@ export function createAIJobWorker(options = {}) {
   };
 }
 
+function formatCommentaryLeanDoc(doc) {
+  if (!doc) return doc;
+  const { _id, __v, ...rest } = doc;
+  return {
+    ...rest,
+    id: _id?.toString(),
+    matchId: rest.matchId?.toString(),
+  };
+}
+
+function formatInningsSummaryLeanDoc(doc) {
+  if (!doc) return doc;
+  const { _id, __v, ...rest } = doc;
+  return {
+    ...rest,
+    id: _id?.toString(),
+    matchId: rest.matchId?.toString(),
+  };
+}
+
 export async function getMatchCommentary(
   matchId,
   { cycleNumber, innings, page = 1, limit = 20 } = {},
@@ -720,12 +740,13 @@ export async function getMatchCommentary(
     Commentary.find(query)
       .sort({ seq: 1 })
       .skip((pageNum - 1) * pageSize)
-      .limit(pageSize),
+      .limit(pageSize)
+      .lean(),
     Commentary.countDocuments(query),
   ]);
 
   return {
-    commentary: items,
+    commentary: items.map(formatCommentaryLeanDoc),
     pagination: {
       page: pageNum,
       limit: pageSize,
@@ -744,10 +765,12 @@ export async function getMatchInningsSummary(matchId, { cycleNumber, innings } =
   if (cycleNumber !== undefined) query.cycleNumber = Number(cycleNumber);
   if (innings !== undefined) query.innings = Number(innings);
 
-  const summary = await InningsSummary.findOne(query).sort({
-    cycleNumber: -1,
-    innings: -1,
-  });
+  const summary = await InningsSummary.findOne(query)
+    .sort({
+      cycleNumber: -1,
+      innings: -1,
+    })
+    .lean();
 
   if (!summary) {
     return {
@@ -758,6 +781,6 @@ export async function getMatchInningsSummary(matchId, { cycleNumber, innings } =
 
   return {
     status: 'ready',
-    summary,
+    summary: formatInningsSummaryLeanDoc(summary),
   };
 }

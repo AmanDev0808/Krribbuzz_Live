@@ -76,8 +76,15 @@ const sinceQueryValue = z.preprocess((val) => {
   return Number(val);
 }, z.number({ error: 'since must be a non-negative integer' }).int('since must be an integer').min(0, 'since must be >= 0').optional());
 
+const ballsLimitQueryValue = z.preprocess((val) => {
+  if (val === undefined) return undefined;
+  if (typeof val === 'string' && val.trim() === '') return Number.NaN;
+  return Number(val);
+}, z.number({ error: 'limit must be a positive integer' }).int('limit must be an integer').min(1, 'limit must be >= 1').max(200, 'limit must be <= 200').optional());
+
 const getBallsQuerySchema = z.object({
   since: sinceQueryValue,
+  limit: ballsLimitQueryValue,
 });
 
 const recordDeliverySchema = z.object({

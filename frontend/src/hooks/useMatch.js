@@ -28,6 +28,8 @@ export function useMatch(matchIdParam) {
   const [balls, setBalls] = useState([]);
   const [lastSeq, setLastSeq] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [ballsLoading, setBallsLoading] = useState(false);
+  const [ballsError, setBallsError] = useState(null);
   const [error, setError] = useState(null);
   const [notFound, setNotFound] = useState(false);
 
@@ -42,28 +44,24 @@ export function useMatch(matchIdParam) {
     activeLoadIdRef.current = loadId;
 
     setLoading(true);
+    setBallsLoading(false);
+    setBallsError(null);
     setError(null);
     setNotFound(false);
     pendingOutOfOrderRef.current.clear();
 
+    let resolved;
     try {
-      const resolved = await resolveMatch(matchIdParam);
+      resolved = await resolveMatch(matchIdParam);
       if (activeLoadIdRef.current !== loadId) return;
 
-      const historyBalls = await getMatchBalls(resolved.id, 0);
-      if (activeLoadIdRef.current !== loadId) return;
-
-      const highestBallSeq = historyBalls.reduce(
-        (max, b) => (typeof b.seq === 'number' && b.seq > max ? b.seq : max),
-        0,
-      );
-      const initialSeq = Math.max(resolved.lastSeq ?? 0, highestBallSeq);
-
+      const initialSeq = resolved.lastSeq ?? 0;
       matchRef.current = resolved;
       lastSeqRef.current = initialSeq;
       setMatch(resolved);
-      setBalls(historyBalls.slice(-MAX_RECENT_BALLS));
+      setBalls([]);
       setLastSeq(initialSeq);
+      setLoading(false);
     } catch (err) {
       if (activeLoadIdRef.current !== loadId) return;
       if (err?.status === 404 || err?.status === 400) {
@@ -71,9 +69,33 @@ export function useMatch(matchIdParam) {
       } else {
         setError(err?.message || 'Unable to load match data');
       }
+      setLoading(false);
+      return;
+    }
+
+    // Load recent ball history separately without blocking the main match scoreboard.
+    setBallsLoading(true);
+    try {
+      const historyBalls = await getMatchBalls(resolved.id, 0, { limit: MAX_RECENT_BALLS });
+      if (activeLoadIdRef.current !== loadId) return;
+
+      const highestBallSeq = historyBalls.reduce(
+        (max, b) => (typeof b.seq === 'number' && b.seq > max ? b.seq : max),
+        0,
+      );
+      if (highestBallSeq > lastSeqRef.current) {
+        lastSeqRef.current = highestBallSeq;
+        setLastSeq(highestBallSeq);
+      }
+
+      setBalls((prev) => appendUniqueBalls(prev, historyBalls));
+    } catch (err) {
+      if (activeLoadIdRef.current !== loadId) return;
+      // Keep the resolved match and scoreboard usable even if ball history fails.
+      setBallsError(err?.message || 'Unable to load recent deliveries');
     } finally {
       if (activeLoadIdRef.current === loadId) {
-        setLoading(false);
+        setBallsLoading(false);
       }
     }
   }, [matchIdParam]);
@@ -233,6 +255,8 @@ export function useMatch(matchIdParam) {
     balls,
     lastSeq,
     loading,
+    ballsLoading,
+    ballsError,
     error,
     notFound,
     reload: loadMatch,

@@ -862,6 +862,17 @@ export async function getMatchLeaderboard(matchId, options = {}) {
  * Retrieves an authenticated fan's own predictions for a match (scoped to userId
  * and current or specified cycleNumber), sorted by innings DESC, over DESC.
  */
+function formatPredictionLeanDoc(doc) {
+  if (!doc) return doc;
+  const { _id, __v, ...rest } = doc;
+  return {
+    ...rest,
+    id: _id?.toString(),
+    matchId: rest.matchId?.toString(),
+    userId: rest.userId?.toString(),
+  };
+}
+
 export async function getMyPredictions(matchId, userId, options = {}, deps = {}) {
   ensureValidObjectId(matchId, 'match id');
   ensureValidObjectId(userId, 'user id');
@@ -869,13 +880,26 @@ export async function getMyPredictions(matchId, userId, options = {}, deps = {})
   const MatchModel = deps.MatchModel ?? Match;
   const PredictionModel = deps.PredictionModel ?? Prediction;
 
-  const match = await MatchModel.findById(matchId).select('cycleNumber').lean();
-  if (!match) {
-    throw AppError.notFound('Match not found');
-  }
+  const hasExplicitCycle =
+    options.cycleNumber !== undefined &&
+    options.cycleNumber !== null &&
+    Number.isInteger(Number(options.cycleNumber)) &&
+    Number(options.cycleNumber) >= 1;
 
-  const targetCycle =
-    options.cycleNumber !== undefined ? Number(options.cycleNumber) : match.cycleNumber ?? 1;
+  let targetCycle;
+  if (hasExplicitCycle) {
+    const exists = await MatchModel.exists({ _id: matchId });
+    if (!exists) {
+      throw AppError.notFound('Match not found');
+    }
+    targetCycle = Number(options.cycleNumber);
+  } else {
+    const match = await MatchModel.findById(matchId).select('cycleNumber').lean();
+    if (!match) {
+      throw AppError.notFound('Match not found');
+    }
+    targetCycle = match.cycleNumber ?? 1;
+  }
 
   const predictions = await PredictionModel.find({
     matchId: new mongoose.Types.ObjectId(String(matchId)),
@@ -883,11 +907,14 @@ export async function getMyPredictions(matchId, userId, options = {}, deps = {})
     cycleNumber: targetCycle,
   })
     .sort({ innings: -1, over: -1 })
+    .lean()
     .exec();
 
   return {
     matchId: String(matchId),
     cycleNumber: targetCycle,
-    predictions: predictions.map((doc) => doc.toJSON()),
+    predictions: predictions.map((doc) =>
+      typeof doc.toJSON === 'function' ? doc.toJSON() : formatPredictionLeanDoc(doc),
+    ),
   };
 }

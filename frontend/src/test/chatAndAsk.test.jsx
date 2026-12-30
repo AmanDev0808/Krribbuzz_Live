@@ -490,4 +490,108 @@ describe('Phase 10.6 & 10.7 — Fan Chat, Ask Match & AI Summary', () => {
     expect(screen.queryByText('India is 84/2 after 9.0 overs.')).not.toBeInTheDocument();
     expect(await screen.findByText(/Innings 1 summary is pending/i)).toBeInTheDocument();
   });
+
+  it('preserves pre-visit WebSocket chat messages and protects WebSocket innings summary from stale HTTP responses', async () => {
+    setAuthenticatedFan('fan-1', 'Aarav');
+    const { FakeWebSocket, instances } = createFakeWebSocketClass();
+    const user = userEvent.setup();
+
+    let resolveChatHistory;
+    const chatHistoryPromise = new Promise((resolve) => {
+      resolveChatHistory = resolve;
+    });
+
+    let resolveSummaryHttp;
+    const summaryHttpPromise = new Promise((resolve) => {
+      resolveSummaryHttp = resolve;
+    });
+
+    const fetchMock = vi.fn((url) => {
+      if (url.endsWith(`/api/matches/${MATCH_1_ID}`)) {
+        return jsonResponse({ match: makeSampleMatch(MATCH_1_ID) });
+      }
+      if (url.includes('/balls')) {
+        return jsonResponse({ balls: [] });
+      }
+      if (url.includes('/leaderboard')) {
+        return jsonResponse({ matchId: MATCH_1_ID, cycleNumber: 1, leaderboard: [] });
+      }
+      if (url.includes('/chat')) {
+        return chatHistoryPromise;
+      }
+      if (url.includes('/summary')) {
+        return summaryHttpPromise;
+      }
+      if (url.endsWith('/api/auth/ws-ticket')) {
+        return jsonResponse({ ticket: 'ws-ticket-compat' });
+      }
+      return jsonResponse({ error: { message: 'Unexpected URL' } }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderMatchRoute(`/match/${MATCH_1_ID}`, FakeWebSocket);
+
+    expect(await screen.findByText('84')).toBeInTheDocument();
+    await waitFor(() => expect(instances).toHaveLength(1));
+
+    // Deliver WS chat message and WS innings summary BEFORE opening Chat or Ask Match tabs
+    await act(async () => {
+      instances[0].emitJson({
+        type: 'chat_message',
+        matchId: MATCH_1_ID,
+        data: {
+          id: 'ws-msg-1',
+          messageId: 'ws-msg-1',
+          matchId: MATCH_1_ID,
+          text: 'Arrived before Chat tab opened!',
+          status: 'accepted',
+          createdAt: '2026-12-30T10:00:00.000Z',
+          user: { id: 'fan-2', name: 'Riya' },
+        },
+      });
+      instances[0].emitJson({
+        type: 'ai_innings_summary',
+        matchId: MATCH_1_ID,
+        data: {
+          matchId: MATCH_1_ID,
+          cycleNumber: 1,
+          innings: 1,
+          summary: {
+            id: 'ws-sum-1',
+            matchId: MATCH_1_ID,
+            cycleNumber: 1,
+            innings: 1,
+            overview: 'WS Summary arrived before tab open.',
+            highlights: ['WS H1', 'WS H2', 'WS H3'],
+          },
+        },
+      });
+    });
+
+    // Opening Chat must NOT clear the WS message even while history HTTP is still pending
+    await user.click(screen.getByRole('button', { name: 'Chat' }));
+    expect(await screen.findByText('Arrived before Chat tab opened!')).toBeInTheDocument();
+
+    // Resolving empty chat history merges and preserves the WS message
+    await act(async () => {
+      resolveChatHistory(jsonResponse({ messages: [], hasMore: false, nextCursor: null }));
+    });
+    expect(screen.getByText('Arrived before Chat tab opened!')).toBeInTheDocument();
+
+    // Opening Ask Match shows the WS summary immediately
+    await user.click(screen.getByRole('button', { name: 'Ask Match' }));
+    expect(await screen.findByText('WS Summary arrived before tab open.')).toBeInTheDocument();
+
+    // Delayed older HTTP pending response must NOT overwrite the WS summary
+    await act(async () => {
+      resolveSummaryHttp(jsonResponse({ status: 'pending', summary: null }));
+    });
+    expect(screen.getByText('WS Summary arrived before tab open.')).toBeInTheDocument();
+    expect(screen.queryByText(/Innings 1 summary is pending/i)).not.toBeInTheDocument();
+
+    // Switching away and back preserves the WS summary
+    await user.click(screen.getByRole('button', { name: 'Overview' }));
+    await user.click(screen.getByRole('button', { name: 'Ask Match' }));
+    expect(await screen.findByText('WS Summary arrived before tab open.')).toBeInTheDocument();
+  });
 });

@@ -22,6 +22,7 @@ import {
   calculatePredictionPoints,
   createSettlementRecoveryRunner,
   getMatchLeaderboard,
+  getMyPredictions,
   recoverPendingOverSettlements,
   runsToBucket,
   settleOverPredictions,
@@ -1095,5 +1096,56 @@ describe('Phase 7 — Predictions & Leaderboard', () => {
     expect(cycle2Res.status).toBe(200);
     expect(cycle2Res.body.cycleNumber).toBe(2);
     expect(cycle2Res.body.predictions).toHaveLength(0);
+  });
+
+  it('uses Match.exists in getMyPredictions for explicit cycleNumber, returns 404 for missing match, and preserves fallback', async () => {
+    const match = await createSampleMatch({ oversLimit: 2 });
+    const matchId = match._id.toString();
+
+    await request(app)
+      .post(`/api/matches/${matchId}/predictions`)
+      .set('Authorization', `Bearer ${fan1Token}`)
+      .send({ innings: 1, over: 1, bucket: 1 });
+
+    const existsSpy = vi.spyOn(Match, 'exists');
+    const findByIdSpy = vi.spyOn(Match, 'findById');
+    try {
+      const explicitRes = await getMyPredictions(matchId, fan1._id.toString(), {
+        cycleNumber: 1,
+      });
+      expect(existsSpy).toHaveBeenCalledTimes(1);
+      expect(findByIdSpy).not.toHaveBeenCalled();
+      expect(explicitRes.cycleNumber).toBe(1);
+      expect(explicitRes.predictions).toHaveLength(1);
+      expect(explicitRes.predictions[0]).toMatchObject({
+        matchId,
+        userId: fan1._id.toString(),
+        over: 1,
+        bucket: 1,
+      });
+      expect(explicitRes.predictions[0].id).toBeTypeOf('string');
+      expect(explicitRes.predictions[0]._id).toBeUndefined();
+      expect(explicitRes.predictions[0].__v).toBeUndefined();
+
+      // Nonexistent match with explicit cycleNumber still returns 404
+      const missingId = new mongoose.Types.ObjectId().toString();
+      await expect(
+        getMyPredictions(missingId, fan1._id.toString(), { cycleNumber: 1 }),
+      ).rejects.toMatchObject({ statusCode: 404, message: 'Match not found' });
+
+      const missingHttpRes = await request(app)
+        .get(`/api/matches/${missingId}/predictions/me?cycleNumber=1`)
+        .set('Authorization', `Bearer ${fan1Token}`);
+      expect(missingHttpRes.status).toBe(404);
+
+      // Without cycleNumber, falls back to Match.findById for current cycleNumber
+      const fallbackRes = await getMyPredictions(matchId, fan1._id.toString());
+      expect(findByIdSpy).toHaveBeenCalledTimes(1);
+      expect(fallbackRes.cycleNumber).toBe(1);
+      expect(fallbackRes.predictions).toHaveLength(1);
+    } finally {
+      existsSpy.mockRestore();
+      findByIdSpy.mockRestore();
+    }
   });
 });

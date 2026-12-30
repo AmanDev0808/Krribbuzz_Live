@@ -8,17 +8,17 @@ export function useMatchLeaderboard({ matchId, cycleNumber, enabled = true }) {
 
   const activeRequestIdRef = useRef(0);
   const lastEventKeyRef = useRef('');
+  const activeScopeKeyRef = useRef(`${matchId ?? ''}:${cycleNumber ?? ''}`);
 
   const fetchLeaderboard = useCallback(async () => {
     if (!matchId || !enabled) {
-      setLeaderboard([]);
       setLoading(false);
-      setError(null);
       return;
     }
 
     const requestId = activeRequestIdRef.current + 1;
     activeRequestIdRef.current = requestId;
+    const eventKeyBeforeFetch = lastEventKeyRef.current;
     setLoading(true);
     setError(null);
 
@@ -28,6 +28,9 @@ export function useMatchLeaderboard({ matchId, cycleNumber, enabled = true }) {
         limit: 50,
       });
       if (activeRequestIdRef.current !== requestId) return;
+      // Do not overwrite fresher live WS updates with an older HTTP snapshot.
+      if (lastEventKeyRef.current !== eventKeyBeforeFetch) return;
+      if (eventKeyBeforeFetch && result.leaderboard.length === 0) return;
       setLeaderboard(result.leaderboard);
     } catch (err) {
       if (activeRequestIdRef.current !== requestId) return;
@@ -40,15 +43,24 @@ export function useMatchLeaderboard({ matchId, cycleNumber, enabled = true }) {
   }, [matchId, cycleNumber, enabled]);
 
   useEffect(() => {
-    lastEventKeyRef.current = '';
-    setLeaderboard([]);
-    setError(null);
-    void fetchLeaderboard();
+    const scopeKey = `${matchId ?? ''}:${cycleNumber ?? ''}`;
+    if (activeScopeKeyRef.current !== scopeKey) {
+      activeScopeKeyRef.current = scopeKey;
+      lastEventKeyRef.current = '';
+      setLeaderboard([]);
+      setError(null);
+    }
+
+    if (enabled && matchId) {
+      void fetchLeaderboard();
+    } else {
+      setLoading(false);
+    }
 
     return () => {
       activeRequestIdRef.current += 1;
     };
-  }, [fetchLeaderboard]);
+  }, [matchId, cycleNumber, enabled, fetchLeaderboard]);
 
   const applyLeaderboardUpdatedEvent = useCallback(
     (msg) => {

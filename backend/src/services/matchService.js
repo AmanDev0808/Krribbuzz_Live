@@ -67,7 +67,17 @@ function ensureValidObjectId(id, label = 'match id') {
   }
 }
 
-export async function resolveMatchId(idOrAlias, MatchModel = Match) {
+function formatMatchLeanDoc(doc) {
+  if (!doc) return doc;
+  const { _id, __v, ...rest } = doc;
+  return {
+    ...rest,
+    id: _id?.toString(),
+    overs: `${rest.currentOver ?? 0}.${rest.ballInOver ?? 0}`,
+  };
+}
+
+export async function resolveMatch(idOrAlias, MatchModel = Match, { loadMatch = false } = {}) {
   const raw = typeof idOrAlias === 'string' ? idOrAlias.trim() : String(idOrAlias || '').trim();
   if (!raw) {
     throw AppError.badRequest('Invalid match id');
@@ -75,27 +85,59 @@ export async function resolveMatchId(idOrAlias, MatchModel = Match) {
 
   if (raw === 'demo') {
     const configuredId = process.env.SIMULATOR_MATCH_ID?.trim();
+    const selectFields = loadMatch ? undefined : '_id';
+
     if (configuredId && mongoose.isValidObjectId(configuredId)) {
-      const configured = await MatchModel.findById(configuredId).select('_id').lean();
+      const query = MatchModel.findById(configuredId);
+      if (selectFields) query.select(selectFields);
+      const configured = await query.lean();
       if (configured) {
-        return configured._id.toString();
+        return {
+          matchId: configured._id.toString(),
+          match: loadMatch ? formatMatchLeanDoc(configured) : null,
+        };
       }
     }
 
+    const findDemo = async (filter, sort = { createdAt: -1 }) => {
+      const query = MatchModel.findOne(filter).sort(sort);
+      if (selectFields) query.select(selectFields);
+      return query.lean();
+    };
+
     const demoMatch =
-      (await MatchModel.findOne({ isDemo: true }).sort({ createdAt: -1 }).select('_id').lean()) ||
-      (await MatchModel.findOne({ status: 'live' }).sort({ createdAt: -1 }).select('_id').lean()) ||
-      (await MatchModel.findOne({}).sort({ createdAt: -1 }).select('_id').lean());
+      (await findDemo({ isDemo: true })) ||
+      (await findDemo({ status: 'live' })) ||
+      (await findDemo({}));
 
     if (!demoMatch) {
       throw AppError.notFound('Demo match not found');
     }
 
-    return demoMatch._id.toString();
+    return {
+      matchId: demoMatch._id.toString(),
+      match: loadMatch ? formatMatchLeanDoc(demoMatch) : null,
+    };
   }
 
   ensureValidObjectId(raw, 'match id');
-  return raw;
+  if (loadMatch) {
+    const doc = await MatchModel.findById(raw).lean();
+    if (!doc) {
+      throw AppError.notFound('Match not found');
+    }
+    return {
+      matchId: doc._id.toString(),
+      match: formatMatchLeanDoc(doc),
+    };
+  }
+
+  return { matchId: raw, match: null };
+}
+
+export async function resolveMatchId(idOrAlias, MatchModel = Match) {
+  const { matchId } = await resolveMatch(idOrAlias, MatchModel, { loadMatch: false });
+  return matchId;
 }
 
 export async function createMatch({
@@ -169,28 +211,53 @@ export async function listMatches(filters = {}) {
 export async function getMatchById(matchId) {
   ensureValidObjectId(matchId);
 
-  const match = await Match.findById(matchId);
+  const match = await Match.findById(matchId).lean();
   if (!match) {
     throw AppError.notFound('Match not found');
   }
 
-  return match;
+  return formatMatchLeanDoc(match);
 }
 
-export async function getMatchBalls(matchId, { since } = {}) {
+const MAX_BALLS_LIMIT = 200;
+
+function formatBallLeanDoc(doc) {
+  if (!doc) return doc;
+  const { _id, __v, ...rest } = doc;
+  return {
+    ...rest,
+    id: _id?.toString(),
+    matchId: doc.matchId?.toString(),
+  };
+}
+
+export async function getMatchBalls(matchId, { since, limit, skipMatchCheck = false } = {}) {
   ensureValidObjectId(matchId);
 
-  const exists = await Match.exists({ _id: matchId });
-  if (!exists) {
-    throw AppError.notFound('Match not found');
+  if (!skipMatchCheck) {
+    const exists = await Match.exists({ _id: matchId });
+    if (!exists) {
+      throw AppError.notFound('Match not found');
+    }
   }
 
   const query = { matchId };
   if (since !== undefined) {
+    // Preserve full delta/recovery semantics without truncating missed events.
     query.seq = { $gt: since };
+    const docs = await Ball.find(query).sort({ seq: 1 }).lean();
+    return docs.map(formatBallLeanDoc);
   }
 
-  return Ball.find(query).sort({ seq: 1 });
+  if (limit !== undefined) {
+    const safeLimit = Math.min(Math.max(1, Math.trunc(Number(limit))), MAX_BALLS_LIMIT);
+    const latestDocs = await Ball.find(query).sort({ seq: -1 }).limit(safeLimit).lean();
+    latestDocs.reverse();
+    return latestDocs.map(formatBallLeanDoc);
+  }
+
+  const docs = await Ball.find(query).sort({ seq: 1 }).lean();
+  return docs.map(formatBallLeanDoc);
 }
 
 export async function startSecondInnings(matchId, { striker, nonStriker }, options = {}) {

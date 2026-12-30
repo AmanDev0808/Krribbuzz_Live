@@ -430,4 +430,42 @@ describe('Phase 10.3 — Live Match Centre & Real-Time Scoreboard', () => {
 
     vi.useRealTimers();
   });
+
+  it('renders scoreboard immediately while /balls?limit=60 is pending and keeps match usable if ball history fails', async () => {
+    let rejectBalls;
+    const requestedUrls = [];
+
+    globalThis.fetch = vi.fn((url) => {
+      requestedUrls.push(url);
+      if (url.endsWith('/api/matches/demo')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json' },
+          json: async () => ({ match: makeSampleMatch({ totalRuns: 88, wickets: 2, lastSeq: 12 }) }),
+        });
+      }
+      if (url.includes(`/api/matches/${MATCH_ID}/balls`)) {
+        return new Promise((_resolve, reject) => {
+          rejectBalls = () => reject(new TypeError('Balls endpoint failed'));
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    renderMatchRoute('/match/demo');
+
+    // Scoreboard renders immediately without waiting for ball history
+    expect(await screen.findByRole('heading', { name: 'India' })).toBeInTheDocument();
+    expect(screen.getByText('88')).toBeInTheDocument();
+    expect(requestedUrls.some((u) => u.includes('/balls?limit=60'))).toBe(true);
+
+    // Ball-history failure leaves the scoreboard intact and usable
+    await waitFor(() => expect(rejectBalls).toBeTypeOf('function'));
+    act(() => rejectBalls());
+
+    expect(screen.getByRole('heading', { name: 'India' })).toBeInTheDocument();
+    expect(screen.getByText('88')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /unable to load match/i })).not.toBeInTheDocument();
+  });
 });

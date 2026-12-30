@@ -23,6 +23,8 @@ import {
 import {
   createAIJobWorker,
   enqueueInningsSummaryJob,
+  getMatchCommentary,
+  getMatchInningsSummary,
 } from '../src/services/aiJobWorker.js';
 import {
   classifyAIProviderError,
@@ -1540,6 +1542,64 @@ describe('Phase 9 — AI Commentary, Ask Match & Innings Summary', () => {
       expect(tryDeterministicMatchAnswer(facts, 'What is the weather forecast?')).toContain(
         'not available in the recorded match data',
       );
+    });
+  });
+
+  describe('P2 Lean Read Queries & Cycle Filtering', () => {
+    it('filters commentary by cycleNumber with pagination and returns lean JSON shapes for commentary and summary', async () => {
+      const match = await createSampleMatch({ oversLimit: 2 });
+      const matchId = match._id.toString();
+
+      await Commentary.create([
+        { matchId, cycleNumber: 1, innings: 1, seq: 1, text: 'Cycle 1 ball 1', status: 'ready' },
+        { matchId, cycleNumber: 2, innings: 1, seq: 10, text: 'Cycle 2 ball 10', status: 'ready' },
+        { matchId, cycleNumber: 2, innings: 1, seq: 11, text: 'Cycle 2 ball 11', status: 'ready' },
+      ]);
+
+      const page1 = await getMatchCommentary(matchId, { cycleNumber: 2, page: 1, limit: 1 });
+      expect(page1.commentary).toHaveLength(1);
+      expect(page1.commentary[0]).toMatchObject({
+        matchId,
+        cycleNumber: 2,
+        seq: 10,
+        text: 'Cycle 2 ball 10',
+      });
+      expect(page1.commentary[0].id).toBeTypeOf('string');
+      expect(page1.commentary[0]._id).toBeUndefined();
+      expect(page1.commentary[0].__v).toBeUndefined();
+      expect(page1.pagination).toEqual({
+        page: 1,
+        limit: 1,
+        total: 2,
+        hasMore: true,
+      });
+
+      await InningsSummary.create({
+        matchId,
+        cycleNumber: 2,
+        innings: 1,
+        battingTeam: 'India',
+        bowlingTeam: 'Australia',
+        totalRuns: 150,
+        wickets: 4,
+        overs: '20.0',
+        finalScore: 150,
+        overview: 'India posted a competitive total of 150/4 in their 20 overs.',
+        highlights: ['Highlight 1', 'Highlight 2', 'Highlight 3'],
+        status: 'ready',
+      });
+
+      const summaryRes = await getMatchInningsSummary(matchId, { cycleNumber: 2, innings: 1 });
+      expect(summaryRes.status).toBe('ready');
+      expect(summaryRes.summary).toMatchObject({
+        matchId,
+        cycleNumber: 2,
+        innings: 1,
+        finalScore: 150,
+      });
+      expect(summaryRes.summary.id).toBeTypeOf('string');
+      expect(summaryRes.summary._id).toBeUndefined();
+      expect(summaryRes.summary.__v).toBeUndefined();
     });
   });
 });

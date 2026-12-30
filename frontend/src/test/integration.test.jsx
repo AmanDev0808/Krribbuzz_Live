@@ -323,4 +323,111 @@ describe('Phase 10.8 — Cross-Feature Match Centre Integration', () => {
     });
     expect(await screen.findByText('12')).toBeInTheDocument();
   });
+
+  it('lazy-loads Match Centre tabs on first visit, avoids refetching on tab switch, and isolates tab errors', async () => {
+    setAuthenticatedFan('fan-1', 'Aarav');
+    const user = userEvent.setup();
+    const { FakeWebSocket, instances } = createFakeWebSocketClass();
+    const requestedUrls = [];
+
+    const match1 = {
+      id: MATCH_1_ID,
+      teamA: 'India',
+      teamB: 'Australia',
+      oversLimit: 20,
+      status: 'live',
+      currentInnings: 1,
+      battingTeam: 'India',
+      bowlingTeam: 'Australia',
+      totalRuns: 45,
+      wickets: 1,
+      legalBalls: 24,
+      currentOver: 4,
+      ballInOver: 0,
+      overs: '4.0',
+      lockedOver: 4,
+      cycleNumber: 3,
+      striker: 'Virat Kohli',
+      nonStriker: 'Rohit Sharma',
+      lastSeq: 24,
+    };
+
+    const fetchMock = vi.fn(async (url) => {
+      const urlStr = String(url);
+      requestedUrls.push(urlStr);
+
+      if (urlStr.endsWith(`/api/matches/${MATCH_1_ID}`)) {
+        return jsonResponse({ match: match1 });
+      }
+      if (urlStr.includes(`/api/matches/${MATCH_1_ID}/balls`)) {
+        return jsonResponse({ balls: [] });
+      }
+      if (urlStr.endsWith('/api/auth/ws-ticket')) {
+        return jsonResponse({ ticket: 'ticket-lazy' });
+      }
+      if (urlStr.includes(`/api/matches/${MATCH_1_ID}/commentary`)) {
+        return jsonResponse({ error: { message: 'Commentary down' } }, 503);
+      }
+      if (urlStr.includes(`/api/matches/${MATCH_1_ID}/leaderboard`)) {
+        return jsonResponse({ matchId: MATCH_1_ID, cycleNumber: 3, leaderboard: [] });
+      }
+      if (urlStr.includes(`/api/matches/${MATCH_1_ID}/chat`)) {
+        return jsonResponse({ messages: [], hasMore: false, nextCursor: null });
+      }
+      if (urlStr.includes(`/api/matches/${MATCH_1_ID}/predictions/me`)) {
+        return jsonResponse({ matchId: MATCH_1_ID, cycleNumber: 3, predictions: [] });
+      }
+      if (urlStr.includes(`/api/matches/${MATCH_1_ID}/summary`)) {
+        return jsonResponse({ status: 'pending', summary: null });
+      }
+      return jsonResponse({ error: { message: 'Unexpected URL' } }, 500);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderMatchRoute(`/match/${MATCH_1_ID}`, FakeWebSocket);
+
+    // Overview renders scoreboard immediately WITHOUT calling any inactive tab endpoints.
+    expect(await screen.findByText('45')).toBeInTheDocument();
+    await waitFor(() => expect(instances).toHaveLength(1));
+    expect(requestedUrls.some((u) => u.includes('/commentary'))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes('/leaderboard'))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes('/chat'))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes('/predictions/me'))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes('/summary'))).toBe(false);
+
+    // Open Commentary -> fetches with cycleNumber=3 and shows isolated error without breaking Scoreboard
+    await user.click(screen.getByRole('button', { name: 'Commentary' }));
+    expect(await screen.findByText(/Commentary down/i)).toBeInTheDocument();
+    expect(screen.getByText('45')).toBeInTheDocument();
+
+    const commentaryCallsAfterFirstOpen = requestedUrls.filter((u) => u.includes('/commentary'));
+    expect(commentaryCallsAfterFirstOpen).toHaveLength(1);
+    expect(commentaryCallsAfterFirstOpen[0]).toContain('cycleNumber=3');
+
+    // Open Leaderboard -> fetches once; switching back to Commentary does NOT refetch commentary
+    await user.click(screen.getByRole('button', { name: 'Leaderboard' }));
+    await waitFor(() => {
+      expect(requestedUrls.filter((u) => u.includes('/leaderboard'))).toHaveLength(1);
+    });
+    await user.click(screen.getByRole('button', { name: 'Commentary' }));
+    expect(requestedUrls.filter((u) => u.includes('/commentary'))).toHaveLength(1);
+
+    // Chat, Predictions, Ask Match each load once on first open
+    await user.click(screen.getByRole('button', { name: 'Chat' }));
+    await waitFor(() => {
+      expect(requestedUrls.filter((u) => u.includes('/chat'))).toHaveLength(1);
+    });
+    await user.click(screen.getByRole('button', { name: 'Predictions' }));
+    await waitFor(() => {
+      expect(requestedUrls.filter((u) => u.includes('/predictions/me'))).toHaveLength(1);
+    });
+    await user.click(screen.getByRole('button', { name: 'Ask Match' }));
+    await waitFor(() => {
+      expect(requestedUrls.filter((u) => u.includes('/summary'))).toHaveLength(1);
+    });
+
+    // Switching back to Leaderboard does NOT refetch leaderboard
+    await user.click(screen.getByRole('button', { name: 'Leaderboard' }));
+    expect(requestedUrls.filter((u) => u.includes('/leaderboard'))).toHaveLength(1);
+  });
 });

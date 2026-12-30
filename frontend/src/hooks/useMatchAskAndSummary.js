@@ -28,9 +28,11 @@ export function useMatchAskAndSummary({
 
   const askingRef = useRef(false);
   const summaryReqIdRef = useRef(0);
+  const summaryEventVersionByInningsRef = useRef({});
 
   // Reset match-scoped Ask Match & Summary state when switching matches.
   useEffect(() => {
+    summaryEventVersionByInningsRef.current = {};
     setQaHistory([]);
     setAskError(null);
     setLastFailedQuestion(null);
@@ -43,15 +45,14 @@ export function useMatchAskAndSummary({
   const loadSummary = useCallback(
     async (inningsOverride = selectedInnings) => {
       if (!matchId || !enabled) {
-        setSummaryStatus('pending');
-        setSummaryData(null);
         setSummaryLoading(false);
-        setSummaryError(null);
         return;
       }
 
       const reqId = summaryReqIdRef.current + 1;
       summaryReqIdRef.current = reqId;
+      const eventVersionBeforeFetch =
+        summaryEventVersionByInningsRef.current[inningsOverride] || 0;
       setSummaryLoading(true);
       setSummaryError(null);
 
@@ -61,11 +62,19 @@ export function useMatchAskAndSummary({
           innings: inningsOverride,
         });
         if (summaryReqIdRef.current !== reqId) return;
+        const currentVersion =
+          summaryEventVersionByInningsRef.current[inningsOverride] || 0;
+        // Do not overwrite a newer WebSocket innings_summary with an older HTTP response.
+        if (currentVersion !== eventVersionBeforeFetch) return;
+        if (eventVersionBeforeFetch > 0 && result.status !== 'ready') return;
 
         setSummaryStatus(result.status);
         setSummaryData(result.summary);
       } catch (err) {
         if (summaryReqIdRef.current !== reqId) return;
+        const currentVersion =
+          summaryEventVersionByInningsRef.current[inningsOverride] || 0;
+        if (currentVersion !== eventVersionBeforeFetch) return;
         setSummaryError(err?.message || 'Unable to load AI innings summary.');
       } finally {
         if (summaryReqIdRef.current === reqId) {
@@ -77,11 +86,15 @@ export function useMatchAskAndSummary({
   );
 
   useEffect(() => {
-    void loadSummary(selectedInnings);
+    if (enabled && matchId) {
+      void loadSummary(selectedInnings);
+    } else {
+      setSummaryLoading(false);
+    }
     return () => {
       summaryReqIdRef.current += 1;
     };
-  }, [loadSummary, selectedInnings]);
+  }, [enabled, matchId, loadSummary, selectedInnings]);
 
   const ask = useCallback(
     async (rawQuestion) => {
@@ -142,6 +155,8 @@ export function useMatchAskAndSummary({
       if (data.cycleNumber !== undefined && data.cycleNumber !== cycleNumber) return;
 
       if (data.innings === selectedInnings && data.summary) {
+        summaryEventVersionByInningsRef.current[data.innings] =
+          (summaryEventVersionByInningsRef.current[data.innings] || 0) + 1;
         setSummaryStatus('ready');
         setSummaryData(data.summary);
         setSummaryError(null);

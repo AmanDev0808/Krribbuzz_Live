@@ -28,10 +28,22 @@ export function MatchPage({ WebSocketImpl } = {}) {
   const location = useLocation();
   const { isAuthenticated, user } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
+  const [visitedTabs, setVisitedTabs] = useState(() => new Set(['overview']));
 
   useEffect(() => {
     setActiveTab('overview');
+    setVisitedTabs(new Set(['overview']));
   }, [matchId]);
+
+  const handleSelectTab = (tab) => {
+    setActiveTab(tab);
+    setVisitedTabs((prev) => {
+      if (prev.has(tab)) return prev;
+      const next = new Set(prev);
+      next.add(tab);
+      return next;
+    });
+  };
 
   const {
     match,
@@ -45,6 +57,12 @@ export function MatchPage({ WebSocketImpl } = {}) {
     applyMatchStatusEvent,
   } = useMatch(matchId);
 
+  const commentaryVisited = visitedTabs.has('commentary');
+  const predictionsVisited = visitedTabs.has('predictions');
+  const leaderboardVisited = visitedTabs.has('leaderboard');
+  const chatVisited = visitedTabs.has('chat');
+  const askVisited = visitedTabs.has('ask');
+
   const {
     commentaryBySeq,
     loading: commentaryLoading,
@@ -54,7 +72,8 @@ export function MatchPage({ WebSocketImpl } = {}) {
     applyCommentaryEvent,
   } = useMatchCommentary({
     matchId: match?.id,
-    enabled: Boolean(match?.id && isAuthenticated),
+    cycleNumber: match?.cycleNumber,
+    enabled: Boolean(match?.id && isAuthenticated && commentaryVisited),
   });
 
   const isFanAuthenticated = Boolean(match?.id && isAuthenticated && user?.role === 'fan');
@@ -62,7 +81,7 @@ export function MatchPage({ WebSocketImpl } = {}) {
   const predictionsState = useMatchPredictions({
     match,
     userId: user?.id,
-    enabled: isFanAuthenticated,
+    enabled: Boolean(isFanAuthenticated && predictionsVisited),
   });
 
   const {
@@ -74,19 +93,19 @@ export function MatchPage({ WebSocketImpl } = {}) {
   } = useMatchLeaderboard({
     matchId: match?.id,
     cycleNumber: match?.cycleNumber,
-    enabled: Boolean(match?.id),
+    enabled: Boolean(match?.id && leaderboardVisited),
   });
 
   const chatState = useMatchChat({
     matchId: match?.id,
-    enabled: isFanAuthenticated,
+    enabled: Boolean(isFanAuthenticated && chatVisited),
   });
 
   const askAndSummaryState = useMatchAskAndSummary({
     matchId: match?.id,
     cycleNumber: match?.cycleNumber ?? 1,
     currentInnings: match?.currentInnings ?? 1,
-    enabled: isFanAuthenticated,
+    enabled: Boolean(isFanAuthenticated && askVisited),
   });
 
   const { connectionStatus } = useMatchSocket({
@@ -103,15 +122,19 @@ export function MatchPage({ WebSocketImpl } = {}) {
     onChatMessage: chatState.applyChatMessageEvent,
     onInningsSummary: askAndSummaryState.applyInningsSummaryEvent,
     onSyncComplete: () => {
-      if (isAuthenticated) {
+      if (isAuthenticated && commentaryVisited) {
         void refreshCommentary();
       }
-      if (match?.id) {
+      if (match?.id && leaderboardVisited) {
         void refreshLeaderboard();
       }
-      if (isFanAuthenticated) {
+      if (isFanAuthenticated && chatVisited) {
         void chatState.recoverHistory();
+      }
+      if (isFanAuthenticated && predictionsVisited) {
         void predictionsState.refreshPredictions();
+      }
+      if (isFanAuthenticated && askVisited) {
         void askAndSummaryState.loadSummary();
       }
     },
@@ -187,7 +210,7 @@ export function MatchPage({ WebSocketImpl } = {}) {
   return (
     <div className="kb-match-page">
       <div className="kb-match-topbar">
-        <MatchNavigation activeTab={activeTab} onSelectTab={setActiveTab} />
+        <MatchNavigation activeTab={activeTab} onSelectTab={handleSelectTab} />
 
         <div className="kb-match-topbar__right">
           {!isAuthenticated ? (
